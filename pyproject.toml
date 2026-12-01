@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nano-rlcr"
+version = "0.1.0"
+description = "Minimal, educational implementation of Reinforcement Learning from Collective Rewards (RLCR) for training LLM agent swarms."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+]
+train = [
+    "torch>=2.4",
+    "transformers>=4.46",
+    "peft>=0.13",
+    "accelerate>=1.0",
+    "wandb>=0.18",
+]
+
+[tool.setuptools.packages.find]
+include = ["nano_rlcr*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

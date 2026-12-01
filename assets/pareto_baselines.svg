@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="440" viewBox="0 0 860 440">
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; }
+</style>
+<rect width="860" height="440" rx="10" fill="#0f172a"/>
+<text x="24" y="30" fill="#f8fafc" font-size="15" font-weight="700">Collective Inference-Time Scaling: Anytime Return vs. Derived Latency</text>
+<text x="24" y="48" fill="#94a3b8" font-size="11">Mean anytime return across 32 procedural multi-hop graphs (T_max=95s)</text>
+<rect x="72" y="60" width="578" height="322" rx="4" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+<line x1="72" y1="382.0" x2="650" y2="382.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="386.0" text-anchor="end" fill="#94a3b8" font-size="11">0%</text>
+<line x1="72" y1="301.5" x2="650" y2="301.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="305.5" text-anchor="end" fill="#94a3b8" font-size="11">25%</text>
+<line x1="72" y1="221.0" x2="650" y2="221.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="225.0" text-anchor="end" fill="#94a3b8" font-size="11">50%</text>
+<line x1="72" y1="140.5" x2="650" y2="140.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="144.5" text-anchor="end" fill="#94a3b8" font-size="11">75%</text>
+<line x1="72" y1="60.0" x2="650" y2="60.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="64.0" text-anchor="end" fill="#94a3b8" font-size="11">100%</text>
+<line x1="72.0" y1="60" x2="72.0" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="72.0" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">0s</text>
+<line x1="187.6" y1="60" x2="187.6" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="187.6" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">19s</text>
+<line x1="303.2" y1="60" x2="303.2" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="303.2" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">38s</text>
+<line x1="418.8" y1="60" x2="418.8" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="418.8" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">57s</text>
+<line x1="534.4" y1="60" x2="534.4" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="534.4" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">76s</text>
+<line x1="650.0" y1="60" x2="650.0" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="650.0" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">95s</text>
+<text x="361.0" y="424" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="600">Derived Latency (seconds)</text>
+<text x="20" y="221.0" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="600" transform="rotate(-90 20 221.0)">Anytime Return (% Solved)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,380.7 245.4,380.7 259.9,380.7 274.3,379.5 288.8,379.5 303.2,379.5 317.6,379.5 332.1,379.5 346.6,375.7 361.0,375.7 375.4,375.7 389.9,371.9 404.3,371.9 418.8,368.2 433.2,368.2 447.7,368.2 462.2,364.4 476.6,361.9 491.1,361.9 505.5,354.3 520.0,354.3 534.4,351.8 548.8,344.3 563.3,344.3 577.8,335.5 592.2,335.5 606.6,334.2 621.1,326.7 635.5,322.9 650.0,322.9" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="322.9" r="4" fill="#94a3b8"/>
+<line x1="668" y1="76" x2="686" y2="76" stroke="#94a3b8" stroke-width="3"/>
+<text x="692" y="80" fill="#f8fafc" font-size="11" font-weight="600">Solo (N=1)</text>
+<text x="692" y="94" fill="#94a3b8" font-size="10">18.4% @ 95s (dup 0%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,379.5 245.4,379.5 259.9,379.5 274.3,375.7 288.8,375.7 303.2,375.7 317.6,373.2 332.1,373.2 346.6,373.2 361.0,373.2 375.4,373.2 389.9,373.2 404.3,373.2 418.8,373.2 433.2,373.2 447.7,373.2 462.2,373.2 476.6,373.2 491.1,373.2 505.5,373.2 520.0,373.2 534.4,373.2 548.8,373.2 563.3,373.2 577.8,373.2 592.2,373.2 606.6,373.2 621.1,373.2 635.5,373.2 650.0,373.2" fill="none" stroke="#f97316" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="373.2" r="4" fill="#f97316"/>
+<line x1="668" y1="118" x2="686" y2="118" stroke="#f97316" stroke-width="3"/>
+<text x="692" y="122" fill="#f8fafc" font-size="11" font-weight="600">Independent Parallel (N=4)</text>
+<text x="692" y="136" fill="#94a3b8" font-size="10">2.7% @ 37s (dup 0%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,379.5 202.1,379.5 216.5,378.2 231.0,356.8 245.4,356.8 259.9,354.3 274.3,344.3 288.8,343.0 303.2,340.5 317.6,325.4 332.1,321.6 346.6,321.6 361.0,300.2 375.4,291.4 389.9,287.7 404.3,275.1 418.8,263.8 433.2,261.2 447.7,255.0 462.2,243.6 476.6,239.9 491.1,238.6 505.5,224.8 520.0,217.2 534.4,209.7 548.8,195.8 563.3,187.0 577.8,178.2 592.2,168.2 606.6,150.6 621.1,150.6 635.5,146.8 650.0,138.0" fill="none" stroke="#eab308" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="138.0" r="4" fill="#eab308"/>
+<line x1="668" y1="160" x2="686" y2="160" stroke="#eab308" stroke-width="3"/>
+<text x="692" y="164" fill="#f8fafc" font-size="11" font-weight="600">Unorganized Comm (N=4)</text>
+<text x="692" y="178" fill="#94a3b8" font-size="10">75.8% @ 93s (dup 53%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,380.7 245.4,380.7 259.9,379.5 274.3,373.2 288.8,373.2 303.2,371.9 317.6,364.4 332.1,364.4 346.6,364.4 361.0,359.4 375.4,354.3 389.9,354.3 404.3,345.5 418.8,327.9 433.2,322.9 447.7,314.1 462.2,287.7 476.6,281.4 491.1,277.6 505.5,258.7 520.0,247.4 534.4,246.2 548.8,234.8 563.3,212.2 577.8,200.9 592.2,187.0 606.6,164.4 621.1,145.5 635.5,129.2 650.0,104.0" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="104.0" r="4" fill="#38bdf8"/>
+<line x1="668" y1="202" x2="686" y2="202" stroke="#38bdf8" stroke-width="3"/>
+<text x="692" y="206" fill="#f8fafc" font-size="11" font-weight="600">Coordinated Swarm (N=2)</text>
+<text x="692" y="220" fill="#94a3b8" font-size="10">86.3% @ 94s (dup 0%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,375.7 187.6,370.7 202.1,370.7 216.5,365.6 231.0,349.3 245.4,349.3 259.9,345.5 274.3,295.2 288.8,287.7 303.2,281.4 317.6,242.4 332.1,200.9 346.6,195.8 361.0,154.3 375.4,78.9 389.9,60.0 404.3,60.0 418.8,60.0 433.2,60.0 447.7,60.0 462.2,60.0 476.6,60.0 491.1,60.0 505.5,60.0 520.0,60.0 534.4,60.0 548.8,60.0 563.3,60.0 577.8,60.0 592.2,60.0 606.6,60.0 621.1,60.0 635.5,60.0 650.0,60.0" fill="none" stroke="#10b981" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="60.0" r="4" fill="#10b981"/>
+<line x1="668" y1="244" x2="686" y2="244" stroke="#10b981" stroke-width="3"/>
+<text x="692" y="248" fill="#f8fafc" font-size="11" font-weight="600">Coordinated Swarm (N=4)</text>
+<text x="692" y="262" fill="#94a3b8" font-size="10">100.0% @ 50s (dup 0%)</text>
+</svg>
