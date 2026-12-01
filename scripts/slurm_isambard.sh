@@ -22,11 +22,10 @@ set -euo pipefail
 cd "${SLURM_SUBMIT_DIR:-$(pwd)}"
 mkdir -p logs
 
-ACCOUNT="${SLURM_JOB_ACCOUNT:-${SLURM_ACCOUNT:-}}"
-if [ -z "${ACCOUNT}" ]; then
-    ACCOUNT="$(basename "$(dirname "${HOME}")")"
-fi
-SCRATCH_ROOT="${SCRATCH_DIR:-/scratch/${ACCOUNT}/${USER}}"
+# Derive Brics project dir from $HOME (e.g. /home/u6xe/louisk.u6xe -> u6xe),
+# since SLURM_JOB_ACCOUNT may have a "brics." prefix (e.g. brics.u6xe).
+PROJECT_DIR="${PROJECT_DIR:-$(basename "$(dirname "${HOME}")")}"
+SCRATCH_ROOT="${SCRATCH_DIR:-/scratch/${PROJECT_DIR}/${USER}}"
 export HF_HOME="${HF_HOME:-${SCRATCH_ROOT}/hf_cache}"
 mkdir -p "${HF_HOME}"
 
