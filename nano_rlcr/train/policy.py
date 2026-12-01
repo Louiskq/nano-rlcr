@@ -75,6 +75,7 @@ class HFBatchPolicy:
         prev_padding_side = getattr(self.tokenizer, "padding_side", "right")
         prev_use_cache = getattr(getattr(self.model, "config", None), "use_cache", True)
         had_grad_ckpt = bool(getattr(self.model, "is_gradient_checkpointing", False))
+        merged = False
 
         self.model.eval()
         self.tokenizer.padding_side = "left"
@@ -82,6 +83,9 @@ class HFBatchPolicy:
             self.model.gradient_checkpointing_disable()
         if hasattr(self.model, "config"):
             self.model.config.use_cache = True
+        if hasattr(self.model, "merge_adapter"):
+            self.model.merge_adapter()
+            merged = True
 
         responses: List[RolloutResponse] = []
         try:
@@ -131,6 +135,8 @@ class HFBatchPolicy:
                         RolloutResponse(text=text, token_count=max(1, len(trimmed)))
                     )
         finally:
+            if merged and hasattr(self.model, "unmerge_adapter"):
+                self.model.unmerge_adapter()
             self.tokenizer.padding_side = prev_padding_side
             if hasattr(self.model, "config"):
                 self.model.config.use_cache = prev_use_cache

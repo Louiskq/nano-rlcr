@@ -231,8 +231,17 @@ class SwarmSimulator:
                 group.append(agent)
             agent_groups.append(group)
 
-        # Event-driven loop: in each step, select the earliest-clock active agent
-        # from every unfinished episode and batch them into one policy call.
+        # Event-driven loop: in each step, select all active agents within a
+        # causal concurrency window of the earliest clock in each episode
+        # (since no message/submit can arrive faster than min tool latency),
+        # and batch them into one GPU policy call.
+        min_msg_latency = min(
+            self.latency.post_board_sec,
+            self.latency.send_dm_sec,
+            self.latency.submit_sec,
+        )
+        causal_window = max(0.0, 0.5 * min_msg_latency)
+
         while True:
             requests: List[RolloutRequest] = []
             pending: List[Tuple[int, AgentState, str]] = []
@@ -245,31 +254,37 @@ class SwarmSimulator:
                 active = [a for a in group if a.is_active(self.latency)]
                 if not active:
                     continue
-                # Earliest clock goes next -> guarantees causal message visibility.
-                agent = min(active, key=lambda a: (a.clock, a.agent_index))
-                obs = self._build_turn_observation(agent, ep, board)
-                if len(agent.turns) > 0:
-                    agent.messages.append({"role": "user", "content": obs})
-                else:
-                    # First turn already has the brief as its user message; append
-                    # clock header so every turn has consistent timing context.
-                    obs = agent.messages[-1]["content"] + f"\n\n[t={agent.clock:.1f}s / {self.latency.t_max:.1f}s]"
-                    agent.messages[-1]["content"] = obs
+                min_clock = min(a.clock for a in active)
+                ready_agents = [
+                    a for a in active if a.clock <= min_clock + causal_window
+                ]
+                ready_agents.sort(key=lambda a: (a.clock, a.agent_index))
 
-                pending.append((ep_idx, agent, obs))
-                requests.append(
-                    RolloutRequest(
-                        episode_idx=ep_idx,
-                        agent_id=agent.agent_id,
-                        agent_index=agent.agent_index,
-                        num_agents=num_agents,
-                        clock=agent.clock,
-                        t_max=self.latency.t_max,
-                        messages=list(agent.messages),
-                        instance=ep.instance,
-                        communication_enabled=self.communication_enabled,
+                for agent in ready_agents:
+                    obs = self._build_turn_observation(agent, ep, board)
+                    if len(agent.turns) > 0:
+                        agent.messages.append({"role": "user", "content": obs})
+                    else:
+                        obs = (
+                            agent.messages[-1]["content"]
+                            + f"\n\n[t={agent.clock:.1f}s / {self.latency.t_max:.1f}s]"
+                        )
+                        agent.messages[-1]["content"] = obs
+
+                    pending.append((ep_idx, agent, obs))
+                    requests.append(
+                        RolloutRequest(
+                            episode_idx=ep_idx,
+                            agent_id=agent.agent_id,
+                            agent_index=agent.agent_index,
+                            num_agents=num_agents,
+                            clock=agent.clock,
+                            t_max=self.latency.t_max,
+                            messages=list(agent.messages),
+                            instance=ep.instance,
+                            communication_enabled=self.communication_enabled,
+                        )
                     )
-                )
 
             if not requests:
                 break
