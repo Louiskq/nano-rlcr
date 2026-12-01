@@ -101,10 +101,16 @@ def load_lora_model_and_tokenizer(
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    base_model = AutoModelForCausalLM.from_pretrained(
-        cfg.model_name,
-        torch_dtype=torch_dtype,
-    )
+    try:
+        base_model = AutoModelForCausalLM.from_pretrained(
+            cfg.model_name,
+            dtype=torch_dtype,
+        )
+    except TypeError:
+        base_model = AutoModelForCausalLM.from_pretrained(
+            cfg.model_name,
+            torch_dtype=torch_dtype,
+        )
     if cfg.gradient_checkpointing and hasattr(base_model, "gradient_checkpointing_enable"):
         base_model.gradient_checkpointing_enable()
         if hasattr(base_model, "enable_input_require_grads"):
@@ -163,6 +169,7 @@ class RLCRTrainer:
             top_p=cfg.top_p,
             gen_batch_size=cfg.gen_batch_size,
             max_prompt_tokens=max(256, cfg.max_seq_len - cfg.max_new_tokens),
+            enable_thinking=cfg.enable_thinking,
             device=self.device,
         )
 
@@ -246,6 +253,7 @@ class RLCRTrainer:
             self.tokenizer,
             max_seq_len=self.cfg.max_seq_len,
             skip_zero_advantage=False,
+            enable_thinking=self.cfg.enable_thinking,
         )
         if not trajs:
             return []
@@ -322,6 +330,7 @@ class RLCRTrainer:
             self.tokenizer,
             max_seq_len=self.cfg.max_seq_len,
             skip_zero_advantage=True,
+            enable_thinking=self.cfg.enable_thinking,
         )
         if not trajs:
             return {

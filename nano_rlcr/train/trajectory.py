@@ -57,15 +57,24 @@ def encode_chat(
     tokenizer: Any,
     messages: Sequence[Dict[str, str]],
     add_generation_prompt: bool = False,
+    enable_thinking: bool = False,
 ) -> List[int]:
     """Encode a message list to token IDs using chat_template when available."""
     has_template = getattr(tokenizer, "chat_template", None) is not None
     if has_template and hasattr(tokenizer, "apply_chat_template"):
-        rendered = tokenizer.apply_chat_template(
-            list(messages),
-            tokenize=False,
-            add_generation_prompt=add_generation_prompt,
-        )
+        try:
+            rendered = tokenizer.apply_chat_template(
+                list(messages),
+                tokenize=False,
+                add_generation_prompt=add_generation_prompt,
+                enable_thinking=enable_thinking,
+            )
+        except TypeError:
+            rendered = tokenizer.apply_chat_template(
+                list(messages),
+                tokenize=False,
+                add_generation_prompt=add_generation_prompt,
+            )
         ids = tokenizer.encode(rendered, add_special_tokens=False)
         return list(ids)
 
@@ -84,6 +93,7 @@ def tokenize_agent_conversation(
     advantage: float = 0.0,
     reward: float = 0.0,
     max_seq_len: Optional[int] = None,
+    enable_thinking: bool = False,
 ) -> Optional[TokenizedTrajectory]:
     """Tokenize a multi-turn conversation and mark ONLY assistant tokens with 1."""
     if not messages:
@@ -96,17 +106,25 @@ def tokenize_agent_conversation(
     if not trimmed:
         return None
 
-    full_ids = encode_chat(tokenizer, trimmed, add_generation_prompt=False)
+    full_ids = encode_chat(
+        tokenizer, trimmed, add_generation_prompt=False, enable_thinking=enable_thinking
+    )
     loss_mask = [0] * len(full_ids)
 
     for idx, msg in enumerate(trimmed):
         if msg["role"] != "assistant":
             continue
         prefix_before = encode_chat(
-            tokenizer, trimmed[:idx], add_generation_prompt=True
+            tokenizer,
+            trimmed[:idx],
+            add_generation_prompt=True,
+            enable_thinking=enable_thinking,
         )
         prefix_after = encode_chat(
-            tokenizer, trimmed[: idx + 1], add_generation_prompt=False
+            tokenizer,
+            trimmed[: idx + 1],
+            add_generation_prompt=False,
+            enable_thinking=enable_thinking,
         )
         start = len(prefix_before)
         end = min(len(prefix_after), len(full_ids))
@@ -136,6 +154,7 @@ def extract_rollout_trajectories(
     *,
     max_seq_len: Optional[int] = None,
     skip_zero_advantage: bool = False,
+    enable_thinking: bool = False,
     eps: float = 1e-8,
 ) -> List[TokenizedTrajectory]:
     """Flatten a batch of SwarmRollouts into per-agent TokenizedTrajectories.
@@ -158,6 +177,7 @@ def extract_rollout_trajectories(
                 advantage=r.advantage,
                 reward=r.reward,
                 max_seq_len=max_seq_len,
+                enable_thinking=enable_thinking,
             )
             if traj is not None:
                 trajs.append(traj)

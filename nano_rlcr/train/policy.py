@@ -28,6 +28,7 @@ class HFBatchPolicy:
         top_p: float = 0.95,
         gen_batch_size: int = 32,
         max_prompt_tokens: int = 2560,
+        enable_thinking: bool = False,
         device: Optional[torch.device] = None,
     ) -> None:
         self.model = model
@@ -37,6 +38,7 @@ class HFBatchPolicy:
         self.top_p = top_p
         self.gen_batch_size = max(1, gen_batch_size)
         self.max_prompt_tokens = max_prompt_tokens
+        self.enable_thinking = enable_thinking
         self.device = device or next(model.parameters()).device
 
         if getattr(self.tokenizer, "pad_token_id", None) is None:
@@ -45,13 +47,23 @@ class HFBatchPolicy:
     def _render_prompt(self, req: RolloutRequest) -> str:
         has_template = getattr(self.tokenizer, "chat_template", None) is not None
         if has_template and hasattr(self.tokenizer, "apply_chat_template"):
-            return str(
-                self.tokenizer.apply_chat_template(
-                    list(req.messages),
-                    tokenize=False,
-                    add_generation_prompt=True,
+            try:
+                return str(
+                    self.tokenizer.apply_chat_template(
+                        list(req.messages),
+                        tokenize=False,
+                        add_generation_prompt=True,
+                        enable_thinking=self.enable_thinking,
+                    )
                 )
-            )
+            except TypeError:
+                return str(
+                    self.tokenizer.apply_chat_template(
+                        list(req.messages),
+                        tokenize=False,
+                        add_generation_prompt=True,
+                    )
+                )
         return format_chat_fallback(req.messages, add_generation_prompt=True)
 
     @torch.no_grad()

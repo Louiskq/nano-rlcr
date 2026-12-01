@@ -80,6 +80,7 @@ class RLCRConfig:
     temperature: float = 0.8
     top_p: float = 0.95
     eval_temperature: float = 0.2
+    enable_thinking: bool = False
 
     # Evaluation, Village Problem test & logging
     seed: int = 42
