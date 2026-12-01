@@ -74,9 +74,12 @@ class HFBatchPolicy:
         was_training = self.model.training
         prev_padding_side = getattr(self.tokenizer, "padding_side", "right")
         prev_use_cache = getattr(getattr(self.model, "config", None), "use_cache", True)
+        had_grad_ckpt = bool(getattr(self.model, "is_gradient_checkpointing", False))
 
         self.model.eval()
         self.tokenizer.padding_side = "left"
+        if had_grad_ckpt and hasattr(self.model, "gradient_checkpointing_disable"):
+            self.model.gradient_checkpointing_disable()
         if hasattr(self.model, "config"):
             self.model.config.use_cache = True
 
@@ -100,6 +103,7 @@ class HFBatchPolicy:
                 gen_kwargs: dict[str, Any] = {
                     "max_new_tokens": self.max_new_tokens,
                     "do_sample": do_sample,
+                    "use_cache": True,
                     "pad_token_id": self.tokenizer.pad_token_id,
                     "eos_token_id": self.tokenizer.eos_token_id,
                 }
@@ -130,6 +134,8 @@ class HFBatchPolicy:
             self.tokenizer.padding_side = prev_padding_side
             if hasattr(self.model, "config"):
                 self.model.config.use_cache = prev_use_cache
+            if had_grad_ckpt and hasattr(self.model, "gradient_checkpointing_enable"):
+                self.model.gradient_checkpointing_enable()
             if was_training:
                 self.model.train()
 

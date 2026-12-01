@@ -76,7 +76,7 @@ class RLCRConfig:
 
     # Rollout generation
     gen_batch_size: int = 32
-    max_new_tokens: int = 192
+    max_new_tokens: int = 96
     temperature: float = 0.8
     top_p: float = 0.95
     eval_temperature: float = 0.2

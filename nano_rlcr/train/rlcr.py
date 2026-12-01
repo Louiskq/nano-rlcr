@@ -529,9 +529,23 @@ class RLCRTrainer:
             rollout_sec = time.perf_counter() - t0
 
             summary = aggregate_diagnostics("train", rollouts)
+            if step == 0 and rollouts and rollouts[0].agents and rollouts[0].agents[0].turns:
+                sample_out = rollouts[0].agents[0].turns[0].raw_output.replace("\n", " | ")[:220]
+                print(f"  [sample turn 0] {sample_out}", flush=True)
+
             t1 = time.perf_counter()
             update_metrics = self.rlcr_update(rollouts)
             update_sec = time.perf_counter() - t1
+
+            print(
+                f"[Step {step:4d}/{self.cfg.total_steps}] "
+                f"T_max={lat_cfg.t_max:5.1f}s | ret={summary.mean_return*100:5.1f}% | "
+                f"dup={summary.mean_duplicate_read_rate*100:4.1f}% | "
+                f"comm={summary.mean_comm_tokens_per_min:5.1f} tok/m | "
+                f"loss={update_metrics['loss']:+.4f} | kl={update_metrics['kl']:.4f} | "
+                f"rollout={rollout_sec:.1f}s update={update_sec:.1f}s",
+                flush=True,
+            )
 
             record: Dict[str, Any] = {
                 "step": step,
@@ -553,21 +567,23 @@ class RLCRTrainer:
                 or (step + 1) % self.cfg.eval_every == 0
                 or step == self.cfg.total_steps - 1
             ):
+                t_eval = time.perf_counter()
                 eval_metrics = self.evaluate(step)
+                eval_sec = time.perf_counter() - t_eval
+                record["eval_sec"] = eval_sec
                 record.update(eval_metrics)
+                print(
+                    f"  [Eval {step:4d}] solo={eval_metrics.get('eval_solo_return', 0)*100:4.1f}% | "
+                    f"board_off={eval_metrics.get('eval_board_off_return', 0)*100:4.1f}% | "
+                    f"swarm={eval_metrics.get('eval_swarm_return', 0)*100:4.1f}% | "
+                    f"village={eval_metrics.get('eval_village_return', 0)*100:4.1f}% | "
+                    f"({eval_sec:.1f}s)",
+                    flush=True,
+                )
 
             self._log_record(record)
             (self.output_dir / "training_curves.svg").write_text(
                 render_training_curves_svg(self.history), encoding="utf-8"
-            )
-
-            print(
-                f"[Step {step:4d}/{self.cfg.total_steps}] "
-                f"T_max={lat_cfg.t_max:5.1f}s | ret={summary.mean_return*100:5.1f}% | "
-                f"dup={summary.mean_duplicate_read_rate*100:4.1f}% | "
-                f"comm={summary.mean_comm_tokens_per_min:5.1f} tok/m | "
-                f"loss={update_metrics['loss']:+.4f} | kl={update_metrics['kl']:.4f} | "
-                f"time={rollout_sec + update_sec:.1f}s"
             )
 
             if self.cfg.save_every > 0 and (
@@ -575,7 +591,7 @@ class RLCRTrainer:
                 or step == self.cfg.total_steps - 1
             ):
                 ckpt = self.save_checkpoint(step)
-                print(f"  -> Saved checkpoint: {ckpt}")
+                print(f"  -> Saved checkpoint: {ckpt}", flush=True)
 
         if self._wandb is not None:
             self._wandb.finish()

@@ -25,6 +25,7 @@ from nano_rlcr.train.rlcr import RLCRTrainer
 _PRESETS: Dict[str, Dict[str, object]] = {
     "smoke": {
         "model_name": "Qwen/Qwen2.5-1.5B-Instruct",
+        "gradient_checkpointing": False,
         "num_agents": 2,
         "num_targets": 4,
         "hops": 2,
@@ -45,6 +46,7 @@ _PRESETS: Dict[str, Dict[str, object]] = {
     "gh200": {
         "model_name": "Qwen/Qwen2.5-3B-Instruct",
         "dtype": "bfloat16",
+        "gradient_checkpointing": False,
         "num_agents": 3,
         "num_targets": 6,
         "hops": 3,
