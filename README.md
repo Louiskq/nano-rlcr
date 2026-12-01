@@ -9,7 +9,7 @@ Training a swarm with RL is subtly different from training a single reasoning mo
 - **Naive parallelism does not incentivize communication.** If subtasks are completely independent, parallel independent rollouts beat a communicating team.
 - **Flat collective advantage** applies one group-relative scalar advantage $A_i$ across *every generated token of every agent* in a swarm rollout, with no temporal discounting ($\gamma = 1$, $\lambda = 1$).
 
-`nano-rlcr` strips this down to a clean, fast, pure-Python multi-agent environment + causal logical-clock simulator (Phase 1), designed to plug directly into a single-GH200 LoRA RLCR trainer (Phase 2).
+`nano-rlcr` strips this down to a clean, hackable multi-agent environment + causal logical-clock simulator (Phase 1) and a single-GPU PyTorch + LoRA RLCR trainer built for Isambard-AI GH200 (Phase 2).
 
 ---
 
@@ -43,17 +43,47 @@ Before spending GPU hours on RLCR, we verify that the environment has the exact 
 
 ---
 
+## Phase 2: LoRA RLCR Trainer (`nano_rlcr/train/`)
+
+A ~500-line, framework-free PyTorch + HuggingFace + PEFT RLCR trainer designed for 1× **NVIDIA GH200 (96 GB HBM3)** on Isambard-AI:
+
+- **Batched multi-turn rollout collection (`policy.py`):** Plugs directly into `SwarmSimulator.run_batch`, batching all ready agent turns across `tasks_per_step × group_size` parallel episodes into chunked left-padded `model.generate(...)` calls with exact generated token counts driving the logical clock.
+- **Exact assistant-only token loss masking (`trajectory.py`):** Uses incremental prefix tokenization so `loss_mask = 1` *only* on each agent's own assistant tokens — strictly masking out system prompts, shard text, tool feedback, and incoming board messages.
+- **Zero-extra-VRAM KL penalty (`rlcr.py` + `loss.py`):** Computes clipped GRPO/RLCR surrogate loss with flat collective advantages plus Schulman's non-negative KL estimator against the frozen base model via `model.disable_adapter()`.
+- **Avalon-M1 $T_{\max}$ curriculum & optional cold-start SFT:** Linearly ramps `t_max_start -> t_max_end` over training. Optional `--sft-warmup-steps` defaults to `--sft-source unorganized` (teaches valid XML tool syntax without leaking shard-partitioning strategy).
+- **Automatic "Signs of Life" evals & SVG dashboards:** Periodically evaluates held-out seeds on **Solo (`N=1`)**, **Swarm Board OFF**, **Swarm Board ON**, and **Village Problem zero-shot scaling** (train `N=3` $\to$ test `N=6`), writing `training_curves.svg`, `plots/pareto_step_*.svg`, and `plots/swimlane_step_*.svg`.
+
+---
+
 ## Quickstart
 
+### Local (macOS / Linux CPU — Phase 1 baselines & unit tests)
+
 ```bash
-# Requires Python 3.10+ (zero external dependencies for Phase 1!)
 uv venv && uv pip install -e ".[dev]"
 
-# Run unit tests (determinism, causality, T_max cutoff, RLCR advantages, incentive gradient)
+# Run unit tests (environment, causality, assistant masking, RLCR loss, tiny-LM end-to-end)
 .venv/bin/pytest -v
 
 # Reproduce the Phase 1 benchmark table & regenerate SVG charts in assets/
 .venv/bin/python scripts/run_baselines.py
+```
+
+### Training on Isambard-AI (NVIDIA GH200, ARM64)
+
+```bash
+# 1. One-time ARM64 venv setup on Isambard (do not copy a macOS/x86 venv)
+bash scripts/setup_isambard.sh
+
+# 2. Fast smoke run (Qwen2.5-1.5B-Instruct, 10 steps)
+PRESET=smoke sbatch -A <project-account> scripts/slurm_isambard.sh
+
+# 3. Full GH200 RLCR run (Qwen2.5-3B-Instruct, N=3 -> Village eval N=6, time_cap curriculum)
+PRESET=gh200 sbatch -A <project-account> scripts/slurm_isambard.sh
+
+# 4. Latency-pressure ablations (compare directly against time_cap)
+PRESET=gh200 REWARD_MODE=latency_penalty sbatch -A <project-account> scripts/slurm_isambard.sh
+PRESET=gh200 REWARD_MODE=no_pressure     sbatch -A <project-account> scripts/slurm_isambard.sh
 ```
 
 ## Repo Structure
@@ -65,30 +95,32 @@ nano-rlcr/
 │   │   ├── research_graph.py   # Procedural multi-hop graph generator + anytime verifier
 │   │   ├── primitives.py       # Minimal XML tool parser + causal MessageBoard/DM state
 │   │   └── simulator.py        # Event-driven logical-clock simulator + RLCR advantages
-│   └── eval/
-│       ├── baselines.py        # Solo, Independent Parallel, Unorganized, Coordinated heuristics
-│       ├── diagnostics.py      # "Signs of Life" metrics & Pareto curve aggregation
-│       └── swimlane.py         # Zero-dependency SVG swimlane & Pareto chart renderers
+│   ├── eval/
+│   │   ├── baselines.py        # Solo, Independent Parallel, Unorganized, Coordinated heuristics
+│   │   ├── diagnostics.py      # "Signs of Life" metrics & Pareto curve aggregation
+│   │   └── swimlane.py         # Zero-dependency SVG swimlane, Pareto & training curves
+│   └── train/
+│       ├── config.py           # RLCRConfig, T_max curriculum & ablation knobs
+│       ├── trajectory.py       # Incremental-prefix assistant-only token loss masking
+│       ├── loss.py             # Pure-PyTorch clipped RLCR surrogate + Schulman KL loss
+│       ├── policy.py           # Left-padded batched HuggingFace CausalLM policy
+│       └── rlcr.py             # RLCRTrainer (optional SFT warmup, LoRA updates, evals)
 ├── scripts/
 │   ├── run_baselines.py        # Phase 1 benchmark & SVG generator
+│   ├── train_rlcr.py           # Phase 2 RLCR training CLI (smoke & gh200 presets)
+│   ├── setup_isambard.sh       # One-time ARM64 venv setup on Isambard-AI
 │   └── slurm_isambard.sh       # Parameterized Isambard-AI (GH200) Slurm script
 ├── tests/
-│   └── test_env.py             # Environment, causality, advantage & incentive tests
+│   ├── test_env.py             # Environment, causality, advantage & incentive tests
+│   └── test_train.py           # Masking isolation, RLCR loss & tiny-LM end-to-end tests
 └── assets/                     # Generated SVG charts & swimlane traces
-```
-
-## Running on Isambard-AI (GH200)
-
-```bash
-# On an Isambard-AI ARM64 node (build venv on the cluster — GH200 is aarch64)
-sbatch -A <project-account> scripts/slurm_isambard.sh
 ```
 
 ## Roadmap
 
 - [x] **Phase 1:** Procedural multi-hop research graph env, strict causal logical-clock simulator, RLCR reward/advantage regimes (`time_cap`, `latency_penalty`, `no_pressure`), heuristic baselines, "Signs of Life" diagnostics, and SVG swimlane/Pareto visualizers.
-- [ ] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen 1.5B–4B) with batched rollouts, exact assistant-token loss masking, $T_{\max}$ curriculum schedule, and Isambard-AI GH200 training runs.
-- [ ] **Phase 3:** Ablations & open questions from the post — latency-pressure ablation (`time_cap` vs. `latency_penalty` vs. `no_pressure`), **Village Problem** generalization (train at $N=2\text{–}3$, eval zero-shot at $N=6\text{–}8$), and optional CEO hire/fire topology.
+- [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen 1.5B–4B) with batched rollouts, exact assistant-token loss masking, zero-VRAM LoRA reference KL, $T_{\max}$ curriculum schedule, Village Problem eval, and Isambard-AI GH200 Slurm scripts.
+- [ ] **Phase 3:** Full GH200 training results & ablations in README (`time_cap` vs. `latency_penalty` vs. `no_pressure`, Village Problem $N=3 \to N=6/8$), plus optional CEO hire/fire dynamic spawning topology.
 
 ## Reference
 

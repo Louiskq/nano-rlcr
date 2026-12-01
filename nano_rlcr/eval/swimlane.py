@@ -323,3 +323,113 @@ def render_pareto_svg(
 
     parts.append("</svg>")
     return "\n".join(parts)
+
+
+def render_training_curves_svg(
+    history: Sequence[Dict[str, object]],
+    title: str = "RLCR Training — Signs of Life",
+    width: int = 920,
+    height: int = 520,
+) -> str:
+    """Render a 2x2 SVG dashboard of key swarm RLCR training metrics."""
+    panels = [
+        ("Anytime Return (%)", "train_return", 100.0, "#10b981", (0.0, 100.0)),
+        ("Duplicate Shard Reads (%)", "train_dup_read", 100.0, "#f97316", (0.0, 100.0)),
+        ("Comm Intensity (tok / min)", "train_comm_tpm", 1.0, "#a855f7", None),
+        ("Useful Work (shards + solves)", "train_useful_work", 1.0, "#38bdf8", None),
+    ]
+
+    parts: List[str] = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
+        "<style>",
+        "  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; }",
+        "</style>",
+        f'<rect width="{width}" height="{height}" rx="10" fill="#0f172a"/>',
+        f'<text x="24" y="30" fill="#f8fafc" font-size="15" font-weight="700">{_esc(title)}</text>',
+        f'<text x="24" y="48" fill="#94a3b8" font-size="11">Steps logged: {len(history)}</text>',
+    ]
+
+    pad_x = 24
+    pad_top = 64
+    gap_x = 24
+    gap_y = 24
+    panel_w = (width - 2 * pad_x - gap_x) / 2
+    panel_h = (height - pad_top - 24 - gap_y) / 2
+
+    steps = [float(r.get("step", i)) for i, r in enumerate(history)]
+    max_step = max(steps, default=1.0)
+    min_step = min(steps, default=0.0)
+    step_span = max(max_step - min_step, 1.0)
+
+    for idx, (label, key, scale, color, fixed_ylim) in enumerate(panels):
+        col = idx % 2
+        row = idx // 2
+        x0 = pad_x + col * (panel_w + gap_x)
+        y0 = pad_top + row * (panel_h + gap_y)
+        inner_l = x0 + 48
+        inner_r = x0 + panel_w - 16
+        inner_t = y0 + 28
+        inner_b = y0 + panel_h - 26
+        inner_w = max(inner_r - inner_l, 1.0)
+        inner_h = max(inner_b - inner_t, 1.0)
+
+        parts.append(
+            f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{panel_w:.1f}" height="{panel_h:.1f}" '
+            f'rx="6" fill="#1e293b" stroke="#334155" stroke-width="1"/>'
+        )
+        parts.append(
+            f'<text x="{x0 + 12:.1f}" y="{y0 + 19:.1f}" fill="#e2e8f0" font-size="12" font-weight="600">'
+            f"{_esc(label)}</text>"
+        )
+
+        vals = [float(r.get(key, 0.0)) * scale for r in history]
+        if fixed_ylim is not None:
+            y_min, y_max = fixed_ylim
+        else:
+            y_min = 0.0
+            y_max = max(vals, default=1.0) * 1.15
+            if y_max <= y_min:
+                y_max = y_min + 1.0
+
+        # Grid & y labels
+        for frac in (0.0, 0.5, 1.0):
+            gy = inner_b - frac * inner_h
+            gval = y_min + frac * (y_max - y_min)
+            parts.append(
+                f'<line x1="{inner_l:.1f}" y1="{gy:.1f}" x2="{inner_r:.1f}" y2="{gy:.1f}" '
+                f'stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>'
+            )
+            parts.append(
+                f'<text x="{inner_l - 6:.1f}" y="{gy + 3.5:.1f}" text-anchor="end" '
+                f'fill="#94a3b8" font-size="9">{gval:.0f}</text>'
+            )
+
+        if vals:
+            coords = []
+            for s, v in zip(steps, vals):
+                px = inner_l + ((s - min_step) / step_span) * inner_w
+                clamped_v = max(y_min, min(v, y_max))
+                py = inner_b - ((clamped_v - y_min) / max(y_max - y_min, 1e-6)) * inner_h
+                coords.append(f"{px:.1f},{py:.1f}")
+            if len(coords) > 1:
+                parts.append(
+                    f'<polyline points="{" ".join(coords)}" fill="none" stroke="{color}" stroke-width="2.2"/>'
+                )
+            last_x, last_y = coords[-1].split(",")
+            parts.append(
+                f'<circle cx="{last_x}" cy="{last_y}" r="3.5" fill="{color}"/>'
+            )
+            parts.append(
+                f'<text x="{inner_r:.1f}" y="{y0 + 19:.1f}" text-anchor="end" '
+                f'fill="{color}" font-size="11" font-weight="700">{vals[-1]:.1f}</text>'
+            )
+
+        parts.append(
+            f'<text x="{inner_l:.1f}" y="{inner_b + 16:.1f}" fill="#64748b" font-size="9">step {min_step:.0f}</text>'
+        )
+        parts.append(
+            f'<text x="{inner_r:.1f}" y="{inner_b + 16:.1f}" text-anchor="end" fill="#64748b" font-size="9">step {max_step:.0f}</text>'
+        )
+
+    parts.append("</svg>")
+    return "\n".join(parts)

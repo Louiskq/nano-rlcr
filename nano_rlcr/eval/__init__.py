@@ -13,6 +13,7 @@ from nano_rlcr.eval.diagnostics import (
 from nano_rlcr.eval.swimlane import (
     render_pareto_svg,
     render_swimlane_svg,
+    render_training_curves_svg,
 )
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "diagnose_rollout",
     "render_pareto_svg",
     "render_swimlane_svg",
+    "render_training_curves_svg",
 ]
