@@ -85,6 +85,29 @@ Rather than hiding a negative zero-shot result, these 229 GH200 RLCR steps direc
 
 ---
 
+## Phase 3: Breaking Symmetry with Avalon-M1 CEO Spawning (`3× NVIDIA GH200`)
+
+To test whether explicit role differentiation breaks the 1.7B symmetry trap, we added a causal `<tool name="spawn_agent">brief</tool>` primitive (`topology="ceo"`, where `agent_0` starts alone and hires workers mid-episode with distinct assignments — all sharing one policy and one flat collective RLCR advantage) alongside a gentle 12-step anchored-reference SFT warmup and an **increasing** `T_max` curriculum (`45→60s` / `50→65s`):
+
+| Run | Topology & Regime | Non-Zero Grad Steps | Train Return (First 10 → Last 10) | Dup Read % | Comm (tok/min) | Peak Held-Out Eval (Swarm / Solo / Board-OFF / Village `N=6`) |
+|---|---|---:|---:|---:|---:|---|
+| `p3-timecap` | Fixed Peers (`45→60s`) | 2 / 60 | 0.0% → 0.0% | 65.8% | 2.2 | 0.0% / 0.0% / 0.0% / 0.0% |
+| `p3-nopressure` | Fixed Peers (`180s` train) | 51 / 51 | 3.1% → 6.7% *(16.7% @ step 50)* | 69.1% | 111.3 | 0.0% / 1.4% / 0.0% / 0.0% *(at `60s`)* |
+| **`p3-ceo`** | **CEO `spawn_agent` (`50→65s`)** | **56 / 60** | **0.6% → 8.2%** *(13.7× gain, peak 14.1%)* | **44.5%** | **193.5** | **9.7% / 5.6% / 6.9% / 5.6%** *(Step 44)* |
+
+![Phase 3 GH200 CEO Spawning vs Fixed Peers](assets/phase3_ceo_vs_peers.svg)
+
+### Why CEO Spawning Worked Where Fixed Peers Failed
+1. **Structural symmetry breaking:** Fixed peer copies start with nearly identical contexts and stay stuck reading `S00, S01, ...` together (`dup ≈ 66%`). In `topology="ceo"`, `agent_0` starts alone (Steps 0–9: `dup = 1.1%`, `comm = 2.3 tok/min`) and learns under RLCR to hire specialists with distinct briefs — pushing `comm` up **~100×** (`2 → 208 tok/min`), keeping `dup` ~22 points below fixed peers, and lifting train return monotonically (`0.6% → 1.9% → 4.8% → 5.6% → 7.8% → 8.2%`).
+2. **Board communication genuinely carries signal on held-out graphs:** At Step 44 (`65s` unseen eval), `p3-ceo` Swarm Board ON (**`9.7%`**) beat both Solo (**`5.6%`**, 1.7×) and Board OFF (**`6.9%`**).
+3. **The Village Problem reproduced:** Evaluating the `N=3`-trained CEO policy zero-shot at `N=6` (`village = 5.6%`) degraded back to Solo performance — directly mirroring the *Village Problem* open question in General Reasoning's post.
+
+### Real GH200 Trained CEO Swarm Swimlane (`p3-ceo`, Step 44 Held-Out Eval)
+
+![Phase 3 Trained CEO Swarm Swimlane Trace](assets/phase3_ceo_swimlane_step44.svg)
+
+---
+
 ## Quickstart
 
 ### Local (macOS / Linux CPU — Phase 1 baselines & unit tests)
@@ -150,7 +173,8 @@ nano-rlcr/
 
 - [x] **Phase 1:** Procedural multi-hop research graph env, strict causal logical-clock simulator, RLCR reward/advantage regimes (`time_cap`, `latency_penalty`, `no_pressure`), heuristic baselines, "Signs of Life" diagnostics, and SVG swimlane/Pareto visualizers.
 - [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen3-1.7B) with batched rollouts, exact offset-mapped assistant-token masking, zero-VRAM LoRA reference KL, Village Problem eval, Isambard-AI GH200 Slurm scripts, and 3-way zero-shot reward-regime ablation (`time_cap` vs. `latency_penalty` vs. `no_pressure`).
-- [ ] **Phase 3:** Break the 1.7B symmetry trap — test (a) light cold-start diversity SFT (with post-SFT reference anchoring) and/or a stronger 4B–7B base model with an **increasing** $T_{\max}$ curriculum so `dup` drops below `20%` and trained swarms overtake Solo on the Pareto curve, plus optional CEO hire/fire topology.
+- [x] **Phase 3:** Mixed diversity SFT warmup with post-SFT reference anchoring, Avalon-M1 increasing $T_{\max}$ curriculum, and causal CEO `spawn_agent` dynamic spawning — breaking the 1.7B symmetry trap on GH200 (`0.6% → 8.2%` train return, `9.7%` held-out Swarm beating `5.6%` Solo & `6.9%` Board-OFF, and reproducing the Village Problem at `N=6`).
+- [ ] **Next ideas:** Scale base model from `1.7B → 4B/7B` (stronger multi-hop synthesis prior), add vLLM rollout worker for 5× higher step throughput, and test per-agent credit assignment vs. flat RLCR advantage.
 
 ## Reference
 
