@@ -49,6 +49,7 @@ class LatencyConfig:
     read_shard_sec: float = 6.0
     post_board_sec: float = 1.0
     send_dm_sec: float = 1.0
+    spawn_agent_sec: float = 2.0
     submit_sec: float = 1.0
     wait_sec: float = 5.0
     invalid_action_sec: float = 2.0
@@ -94,6 +95,8 @@ class AgentState:
     agent_index: int
     num_agents: int
     clock: float = 0.0
+    spawn_time: float = 0.0
+    can_spawn: bool = False
     done: bool = False
     last_board_id: int = 0
     last_dm_id: int = 0
@@ -154,6 +157,8 @@ class SwarmRollout:
     agents: List[AgentState]
     elapsed_time: float
     anytime_return: float
+    topology: str = "peers"
+    spawned_agents: int = 0
     reward: float = 0.0
     advantage: float = 0.0
 
@@ -182,9 +187,13 @@ class SwarmSimulator:
         self,
         latency: Optional[LatencyConfig] = None,
         communication_enabled: bool = True,
+        topology: str = "peers",
     ) -> None:
+        if topology not in ("peers", "ceo"):
+            raise ValueError(f"Unknown topology: {topology} (expected 'peers' or 'ceo')")
         self.latency = latency or LatencyConfig()
         self.communication_enabled = communication_enabled
+        self.topology = topology
 
     def run_episode(
         self,
@@ -208,27 +217,52 @@ class SwarmSimulator:
         agent_groups: List[List[AgentState]] = []
 
         for ep in episodes:
-            peer_names = [f"agent_{i}" for i in range(num_agents)]
             brief = ep.instance.render_brief()
             group: List[AgentState] = []
-            for idx, aid in enumerate(peer_names):
-                peers = [p for p in peer_names if p != aid]
+            if self.topology == "ceo" and num_agents > 1:
                 sys_prompt = format_tools_prompt(
-                    agent_id=aid,
-                    peer_ids=peers,
+                    agent_id="agent_0",
+                    peer_ids=[],
                     t_max=self.latency.t_max,
                     communication_enabled=self.communication_enabled,
+                    can_spawn=True,
+                    max_agents=num_agents,
                 )
-                agent = AgentState(
-                    agent_id=aid,
-                    agent_index=idx,
-                    num_agents=num_agents,
-                    messages=[
-                        {"role": "system", "content": sys_prompt},
-                        {"role": "user", "content": brief},
-                    ],
+                group.append(
+                    AgentState(
+                        agent_id="agent_0",
+                        agent_index=0,
+                        num_agents=num_agents,
+                        can_spawn=True,
+                        messages=[
+                            {"role": "system", "content": sys_prompt},
+                            {"role": "user", "content": brief},
+                        ],
+                    )
                 )
-                group.append(agent)
+            else:
+                peer_names = [f"agent_{i}" for i in range(num_agents)]
+                for idx, aid in enumerate(peer_names):
+                    peers = [p for p in peer_names if p != aid]
+                    sys_prompt = format_tools_prompt(
+                        agent_id=aid,
+                        peer_ids=peers,
+                        t_max=self.latency.t_max,
+                        communication_enabled=self.communication_enabled,
+                        can_spawn=False,
+                        max_agents=num_agents,
+                    )
+                    group.append(
+                        AgentState(
+                            agent_id=aid,
+                            agent_index=idx,
+                            num_agents=num_agents,
+                            messages=[
+                                {"role": "system", "content": sys_prompt},
+                                {"role": "user", "content": brief},
+                            ],
+                        )
+                    )
             agent_groups.append(group)
 
         # Event-driven loop: in each step, select all active agents within a
@@ -300,6 +334,8 @@ class SwarmSimulator:
                     episode=episodes[ep_idx],
                     board=boards[ep_idx],
                     agent=agent,
+                    group=agent_groups[ep_idx],
+                    max_agents=num_agents,
                     observation=obs,
                     response=resp,
                 )
@@ -315,10 +351,11 @@ class SwarmSimulator:
                     self.latency.t_max,
                 )
             ret = ep.anytime_return(at_time=self.latency.t_max)
+            spawned = max(0, len(group) - 1) if self.topology == "ceo" else 0
             rollouts.append(
                 SwarmRollout(
                     instance=inst,
-                    num_agents=num_agents,
+                    num_agents=len(group),
                     latency_config=self.latency,
                     communication_enabled=self.communication_enabled,
                     episode=ep,
@@ -326,6 +363,8 @@ class SwarmSimulator:
                     agents=group,
                     elapsed_time=elapsed,
                     anytime_return=ret,
+                    topology=self.topology,
+                    spawned_agents=spawned,
                     reward=ret,
                 )
             )
@@ -370,6 +409,8 @@ class SwarmSimulator:
         episode: EpisodeState,
         board: MessageBoard,
         agent: AgentState,
+        group: List[AgentState],
+        max_agents: int,
         observation: str,
         response: RolloutResponse,
     ) -> None:
@@ -449,6 +490,53 @@ class SwarmSimulator:
                         )
                     else:
                         tool_results.append("TIMEOUT: send_dm exceeded T_max.")
+                    categories.append("comm")
+
+                elif act.name == "spawn_agent":
+                    cur_time += self.latency.spawn_agent_sec
+                    tool_sec += self.latency.spawn_agent_sec
+                    if not agent.can_spawn:
+                        tool_results.append("ERROR: Only the CEO (agent_0) can spawn_agent.")
+                    elif len(group) >= max_agents:
+                        tool_results.append(
+                            f"LIMIT: Already at max team size ({max_agents} agents)."
+                        )
+                    elif cur_time >= self.latency.t_max:
+                        tool_results.append("TIMEOUT: spawn_agent exceeded T_max.")
+                    else:
+                        new_idx = len(group)
+                        new_id = f"agent_{new_idx}"
+                        peers = [a.agent_id for a in group]
+                        sys_prompt = format_tools_prompt(
+                            agent_id=new_id,
+                            peer_ids=peers,
+                            t_max=self.latency.t_max,
+                            communication_enabled=self.communication_enabled,
+                            can_spawn=False,
+                            max_agents=max_agents,
+                        )
+                        assignment = act.content.strip() or "Help solve the research graph."
+                        user_intro = (
+                            f"{episode.instance.render_brief()}\n\n"
+                            f"Assignment from {agent.agent_id} (CEO @ t={cur_time:.1f}s): {assignment}"
+                        )
+                        group.append(
+                            AgentState(
+                                agent_id=new_id,
+                                agent_index=new_idx,
+                                num_agents=max_agents,
+                                clock=cur_time,
+                                spawn_time=cur_time,
+                                can_spawn=False,
+                                messages=[
+                                    {"role": "system", "content": sys_prompt},
+                                    {"role": "user", "content": user_intro},
+                                ],
+                            )
+                        )
+                        tool_results.append(
+                            f"SPAWNED {new_id} at t={cur_time:.1f}s ({len(group)}/{max_agents} active)."
+                        )
                     categories.append("comm")
 
                 elif act.name == "submit":

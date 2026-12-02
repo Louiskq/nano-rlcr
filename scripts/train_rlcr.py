@@ -70,6 +70,70 @@ _PRESETS: Dict[str, Dict[str, object]] = {
         "gen_batch_size": 64,
         "micro_batch_size": 4,
     },
+    "phase3": {
+        "model_name": "Qwen/Qwen3-1.7B",
+        "dtype": "bfloat16",
+        "gradient_checkpointing": True,
+        "topology": "peers",
+        "num_agents": 3,
+        "num_targets": 6,
+        "hops": 2,
+        "num_shards": 10,
+        # Avalon-M1 increasing T_max curriculum (avoids zero-variance cliff)
+        "t_max_start": 45.0,
+        "t_max_end": 60.0,
+        "max_turns_per_agent": 14,
+        "tasks_per_step": 4,
+        "group_size": 8,
+        "total_steps": 60,
+        "ppo_epochs": 2,
+        "lr": 2e-5,
+        "kl_coef": 0.02,
+        "latency_beta": 0.35,
+        "temperature": 0.9,
+        # Gentle 1-epoch mixed diversity warmup (70% unorganized / 30% coordinated)
+        # + post-SFT reference anchoring so RLCR starts at KL = 0.
+        "sft_warmup_steps": 12,
+        "sft_episodes": 48,
+        "sft_source": "mixed",
+        "sft_lr": 3e-5,
+        "eval_every": 15,
+        "eval_episodes": 12,
+        "village_eval_agents": 6,
+        "save_every": 30,
+        "gen_batch_size": 64,
+        "micro_batch_size": 4,
+    },
+    "phase3-ceo": {
+        "model_name": "Qwen/Qwen3-1.7B",
+        "dtype": "bfloat16",
+        "gradient_checkpointing": True,
+        "topology": "ceo",
+        "num_agents": 3,
+        "num_targets": 6,
+        "hops": 2,
+        "num_shards": 10,
+        "t_max_start": 50.0,
+        "t_max_end": 65.0,
+        "max_turns_per_agent": 14,
+        "tasks_per_step": 4,
+        "group_size": 8,
+        "total_steps": 60,
+        "ppo_epochs": 2,
+        "lr": 2e-5,
+        "kl_coef": 0.02,
+        "temperature": 0.9,
+        "sft_warmup_steps": 12,
+        "sft_episodes": 48,
+        "sft_source": "ceo",
+        "sft_lr": 3e-5,
+        "eval_every": 15,
+        "eval_episodes": 12,
+        "village_eval_agents": 6,
+        "save_every": 30,
+        "gen_batch_size": 64,
+        "micro_batch_size": 4,
+    },
 }
 
 
@@ -83,6 +147,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--model", dest="model_name", type=str, default=None)
     p.add_argument("--dtype", type=str, default=None)
+    p.add_argument("--topology", choices=["peers", "ceo"], default=None)
     p.add_argument("--num-agents", type=int, default=None)
     p.add_argument("--num-targets", type=int, default=None)
     p.add_argument("--hops", type=int, default=None)
@@ -105,7 +170,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kl-coef", type=float, default=None)
     p.add_argument("--lora-r", type=int, default=None)
     p.add_argument("--sft-warmup-steps", type=int, default=None)
-    p.add_argument("--sft-source", choices=["unorganized", "coordinated"], default=None)
+    p.add_argument("--sft-source", choices=["mixed", "unorganized", "coordinated", "ceo"], default=None)
     p.add_argument("--gen-batch-size", type=int, default=None)
     p.add_argument("--micro-batch-size", type=int, default=None)
     p.add_argument("--max-seq-len", type=int, default=None)

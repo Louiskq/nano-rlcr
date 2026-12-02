@@ -1,4 +1,5 @@
 from nano_rlcr.eval.baselines import (
+    CEOSwarmPolicy,
     CoordinatedSwarmPolicy,
     IndependentParallelPolicy,
     SoloPolicy,
@@ -18,6 +19,7 @@ from nano_rlcr.eval.swimlane import (
 
 __all__ = [
     "BenchmarkSummary",
+    "CEOSwarmPolicy",
     "CoordinatedSwarmPolicy",
     "IndependentParallelPolicy",
     "RolloutDiagnostics",

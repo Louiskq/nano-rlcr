@@ -34,6 +34,7 @@ class RLCRConfig:
     gradient_checkpointing: bool = True
 
     # Environment & Swarm topology
+    topology: str = "peers"  # "peers" | "ceo"
     num_agents: int = 3
     num_targets: int = 6
     hops: int = 3
@@ -66,13 +67,13 @@ class RLCRConfig:
     micro_batch_size: int = 4
     max_seq_len: int = 3072
 
-    # Optional cold-start SFT warmup (teaches valid XML tool syntax before RLCR).
-    # Default sft_source="unorganized" teaches syntax & posting WITHOUT giving
-    # away shard partitioning, so RLCR must still discover division of labor.
+    # Optional cold-start SFT warmup (teaches valid XML tool syntax & breaks
+    # small-model symmetry collapse; post-SFT weights are anchored as KL ref).
+    # "mixed" = 70% unorganized + 30% coordinated so RLCR still does the heavy lifting.
     sft_warmup_steps: int = 0
     sft_episodes: int = 24
-    sft_source: str = "unorganized"  # "unorganized" | "coordinated"
-    sft_lr: float = 1e-4
+    sft_source: str = "mixed"  # "mixed" | "unorganized" | "coordinated" | "ceo"
+    sft_lr: float = 3e-5
 
     # Rollout generation
     gen_batch_size: int = 32

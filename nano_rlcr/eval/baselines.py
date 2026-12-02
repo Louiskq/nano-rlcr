@@ -226,3 +226,30 @@ class CoordinatedSwarmPolicy(_BaseHeuristicPolicy):
 
     def __init__(self) -> None:
         super().__init__(use_board=True, partition_shards=True)
+
+
+class CEOSwarmPolicy(CoordinatedSwarmPolicy):
+    """Avalon-M1 style CEO baseline: agent_0 spawns specialists, then coordinates."""
+
+    def _act(self, req: RolloutRequest) -> RolloutResponse:
+        if req.agent_index == 0 and req.num_agents > 1:
+            # Count how many specialists agent_0 has already spawned from history
+            spawned = sum(
+                m["content"].count("SPAWNED agent_")
+                for m in req.messages
+                if m["role"] == "user"
+            )
+            needed = req.num_agents - 1 - spawned
+            if needed > 0:
+                all_shards = list(req.instance.shard_order)
+                calls: List[str] = []
+                # Spawn up to 2 specialists per turn with explicit shard slices
+                for k in range(min(2, needed)):
+                    worker_idx = spawned + 1 + k
+                    sl = _contiguous_slice(all_shards, worker_idx, req.num_agents)
+                    span = f"{sl[0]}..{sl[-1]}" if sl else "remaining shards"
+                    calls.append(
+                        f'<tool name="spawn_agent">Scan shards {span}, post findings to board, and submit solved targets.</tool>'
+                    )
+                return RolloutResponse(text="\n".join(calls))
+        return super()._act(req)

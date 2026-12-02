@@ -26,6 +26,7 @@ VALID_TOOL_NAMES = frozenset({
     "read_shard",
     "post_board",
     "send_dm",
+    "spawn_agent",
     "submit",
     "wait",
     "done",
@@ -44,7 +45,7 @@ class Action:
     def category(self) -> str:
         if self.name == "read_shard":
             return "env"
-        if self.name in ("post_board", "send_dm"):
+        if self.name in ("post_board", "send_dm", "spawn_agent"):
             return "comm"
         if self.name == "submit":
             return "submit"
@@ -180,18 +181,29 @@ def format_tools_prompt(
     peer_ids: List[str],
     t_max: float,
     communication_enabled: bool = True,
+    can_spawn: bool = False,
+    max_agents: Optional[int] = None,
 ) -> str:
     """Build the system prompt describing available swarm primitives."""
-    peers_str = ", ".join(peer_ids) if peer_ids else "none (solo)"
-    total_agents = len(peer_ids) + 1
+    peers_str = ", ".join(peer_ids) if peer_ids else ("none yet (you can spawn teammates)" if can_spawn else "none (solo)")
+    total_agents = max_agents if max_agents is not None else (len(peer_ids) + 1)
+    role_desc = (
+        f"You are {agent_id} (CEO, can spawn up to {max(0, total_agents - 1)} specialists)"
+        if can_spawn
+        else f"You are {agent_id} (1 of {total_agents} agents)"
+    )
     lines = [
-        f"You are {agent_id} (1 of {total_agents} agents) in a research swarm solving multi-hop target questions before deadline T_max={t_max:.0f}s.",
+        f"{role_desc} in a research swarm solving multi-hop target questions before deadline T_max={t_max:.0f}s.",
         f"Teammates: {peers_str}.",
         "You may emit brief reasoning followed by 1 or 2 tool calls per turn (at most 1 read_shard per turn):",
         '  <tool name="read_shard">S00</tool>               Read a shard (+6s latency)',
         '  <tool name="submit" target="T0">VALUE</tool>     Submit answer for a target (+1s)',
     ]
-    if communication_enabled and peer_ids:
+    if can_spawn:
+        lines.append(
+            '  <tool name="spawn_agent">brief</tool>            Hire a specialist teammate with an assignment (+2s)'
+        )
+    if communication_enabled and (peer_ids or can_spawn):
         lines.extend([
             '  <tool name="post_board">fact or plan</tool>      Broadcast to all teammates (+1s)',
             '  <tool name="send_dm" to="agent_1">msg</tool>     Direct message a teammate (+1s)',

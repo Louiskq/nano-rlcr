@@ -18,6 +18,7 @@ from nano_rlcr.env import (
     parse_actions,
 )
 from nano_rlcr.eval import (
+    CEOSwarmPolicy,
     CoordinatedSwarmPolicy,
     IndependentParallelPolicy,
     SoloPolicy,
@@ -202,3 +203,23 @@ def test_svg_renderers_produce_valid_svg() -> None:
     assert pareto_svg.startswith("<svg")
     assert pareto_svg.endswith("</svg>")
     assert "Coordinated N=4" in pareto_svg
+
+
+def test_ceo_topology_causal_spawning() -> None:
+    cfg = GraphConfig(num_targets=6, hops=2, num_shards=12, coupling=1.0)
+    inst = generate_instance(seed=21, config=cfg)
+    lat = LatencyConfig(t_max=55.0)
+    sim = SwarmSimulator(latency=lat, communication_enabled=True, topology="ceo")
+    rollout = sim.run_episode(inst, CEOSwarmPolicy(), num_agents=3)
+
+    assert rollout.topology == "ceo"
+    assert rollout.spawned_agents == 2
+    assert len(rollout.agents) == 3
+    # Spawned workers must start strictly after t=0 (causal spawn latency > 0)
+    assert rollout.agents[0].spawn_time == 0.0
+    assert rollout.agents[1].spawn_time > 0.0
+    assert rollout.agents[2].spawn_time >= rollout.agents[1].spawn_time
+    for worker in rollout.agents[1:]:
+        if worker.turns:
+            assert worker.turns[0].start_time >= worker.spawn_time - 1e-6
+    assert rollout.anytime_return == pytest.approx(1.0)

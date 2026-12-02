@@ -44,6 +44,7 @@ from nano_rlcr.env import (
     generate_instance,
 )
 from nano_rlcr.eval import (
+    CEOSwarmPolicy,
     CoordinatedSwarmPolicy,
     UnorganizedCommPolicy,
     aggregate_diagnostics,
@@ -237,17 +238,42 @@ class RLCRTrainer:
             generate_instance(seed=50_000 + i, config=graph_cfg)
             for i in range(self.cfg.sft_episodes)
         ]
-        demo_policy: BatchPolicy = (
-            CoordinatedSwarmPolicy()
-            if self.cfg.sft_source == "coordinated"
-            else UnorganizedCommPolicy(seed=self.cfg.seed)
-        )
         sim = SwarmSimulator(
-            latency=lat_cfg, communication_enabled=self.cfg.communication_enabled
+            latency=lat_cfg,
+            communication_enabled=self.cfg.communication_enabled,
+            topology=self.cfg.topology,
         )
-        demo_rollouts = sim.run_batch(
-            demo_instances, demo_policy, num_agents=self.cfg.num_agents
-        )
+        if self.cfg.topology == "ceo" or self.cfg.sft_source == "ceo":
+            demo_rollouts = sim.run_batch(
+                demo_instances, CEOSwarmPolicy(), num_agents=self.cfg.num_agents
+            )
+        elif self.cfg.sft_source == "coordinated":
+            demo_rollouts = sim.run_batch(
+                demo_instances, CoordinatedSwarmPolicy(), num_agents=self.cfg.num_agents
+            )
+        elif self.cfg.sft_source == "mixed":
+            # 70% unorganized + 30% coordinated: injects just enough coordination
+            # prior to break 1.7B symmetry collapse while leaving RLCR to amplify
+            # division of labor under latency pressure.
+            n_coord = max(1, int(round(0.30 * len(demo_instances))))
+            coord_rollouts = sim.run_batch(
+                demo_instances[:n_coord],
+                CoordinatedSwarmPolicy(),
+                num_agents=self.cfg.num_agents,
+            )
+            unorg_rollouts = sim.run_batch(
+                demo_instances[n_coord:],
+                UnorganizedCommPolicy(seed=self.cfg.seed),
+                num_agents=self.cfg.num_agents,
+            )
+            demo_rollouts = coord_rollouts + unorg_rollouts
+        else:
+            demo_rollouts = sim.run_batch(
+                demo_instances,
+                UnorganizedCommPolicy(seed=self.cfg.seed),
+                num_agents=self.cfg.num_agents,
+            )
+
         trajs = extract_rollout_trajectories(
             demo_rollouts,
             self.tokenizer,
@@ -263,12 +289,20 @@ class RLCRTrainer:
             lr=self.cfg.sft_lr,
             weight_decay=self.cfg.weight_decay,
         )
+        # Iterate shuffled trajectories without replacement to avoid overfitting
+        order = list(trajs)
+        self.rng.shuffle(order)
+        cursor = 0
+        mb = min(self.cfg.micro_batch_size, len(order))
+
         logs: List[Dict[str, float]] = []
         self.model.train()
         for step in range(self.cfg.sft_warmup_steps):
-            sample = self.rng.sample(
-                trajs, k=min(self.cfg.micro_batch_size, len(trajs))
-            )
+            if cursor + mb > len(order):
+                self.rng.shuffle(order)
+                cursor = 0
+            sample = order[cursor : cursor + mb]
+            cursor += mb
             batch = collate_trajectories(
                 sample, pad_token_id=self.pad_token_id, device=self.device
             )
@@ -335,6 +369,7 @@ class RLCRTrainer:
         sim = SwarmSimulator(
             latency=lat_cfg,
             communication_enabled=self.cfg.communication_enabled,
+            topology=self.cfg.topology,
         )
         all_rollouts = sim.run_batch(
             batched_instances, self.policy, num_agents=self.cfg.num_agents
@@ -471,7 +506,10 @@ class RLCRTrainer:
             eval_metrics: Dict[str, Any] = {}
 
             for label, n_agents, comm_on in configs:
-                sim = SwarmSimulator(latency=lat_cfg, communication_enabled=comm_on)
+                topo = "peers" if n_agents == 1 else self.cfg.topology
+                sim = SwarmSimulator(
+                    latency=lat_cfg, communication_enabled=comm_on, topology=topo
+                )
                 rollouts = sim.run_batch(eval_instances, self.policy, num_agents=n_agents)
                 summary = aggregate_diagnostics(label, rollouts)
                 summaries.append(summary)
