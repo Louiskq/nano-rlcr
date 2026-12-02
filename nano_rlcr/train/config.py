@@ -109,10 +109,12 @@ class RLCRConfig:
             distractors_per_shard=self.distractors_per_shard,
         )
 
-    def latency_config(self, step: Optional[int] = None) -> LatencyConfig:
-        t_max = self.t_max_end if step is None else self.t_max_at_step(step)
-        if self.reward_mode == "no_pressure":
-            t_max = max(t_max, 1000.0)
+    def latency_config(
+        self, step: Optional[int] = None, *, for_eval: bool = False
+    ) -> LatencyConfig:
+        t_max = self.t_max_end if (step is None or for_eval) else self.t_max_at_step(step)
+        if not for_eval and self.reward_mode == "no_pressure":
+            t_max = max(t_max, 180.0)
         return LatencyConfig(
             t_max=t_max,
             tokens_per_sec=self.tokens_per_sec,

@@ -439,7 +439,7 @@ class RLCRTrainer:
     def evaluate(self, step: int) -> Dict[str, Any]:
         """Run held-out 'Signs of Life' evaluation + Village Problem check."""
         graph_cfg = self.cfg.graph_config()
-        lat_cfg = self.cfg.latency_config(step=None)  # Evaluate at final T_max
+        lat_cfg = self.cfg.latency_config(step=None, for_eval=True)
         eval_instances = [
             generate_instance(seed=self.cfg.eval_seed_offset + i, config=graph_cfg)
             for i in range(self.cfg.eval_episodes)

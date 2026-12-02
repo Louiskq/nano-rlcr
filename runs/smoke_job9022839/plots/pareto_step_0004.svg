@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="440" viewBox="0 0 860 440">
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, monospace; }
+</style>
+<rect width="860" height="440" rx="10" fill="#0f172a"/>
+<text x="24" y="30" fill="#f8fafc" font-size="15" font-weight="700">RLCR Step 4 — Performance vs. Derived Latency</text>
+<text x="24" y="48" fill="#94a3b8" font-size="11">Mean anytime return across 4 procedural multi-hop graphs (T_max=70s)</text>
+<rect x="72" y="60" width="578" height="322" rx="4" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+<line x1="72" y1="382.0" x2="650" y2="382.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="386.0" text-anchor="end" fill="#94a3b8" font-size="11">0%</text>
+<line x1="72" y1="301.5" x2="650" y2="301.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="305.5" text-anchor="end" fill="#94a3b8" font-size="11">25%</text>
+<line x1="72" y1="221.0" x2="650" y2="221.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="225.0" text-anchor="end" fill="#94a3b8" font-size="11">50%</text>
+<line x1="72" y1="140.5" x2="650" y2="140.5" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="144.5" text-anchor="end" fill="#94a3b8" font-size="11">75%</text>
+<line x1="72" y1="60.0" x2="650" y2="60.0" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="62" y="64.0" text-anchor="end" fill="#94a3b8" font-size="11">100%</text>
+<line x1="72.0" y1="60" x2="72.0" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="72.0" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">0s</text>
+<line x1="187.6" y1="60" x2="187.6" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="187.6" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">14s</text>
+<line x1="303.2" y1="60" x2="303.2" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="303.2" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">28s</text>
+<line x1="418.8" y1="60" x2="418.8" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="418.8" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">42s</text>
+<line x1="534.4" y1="60" x2="534.4" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="534.4" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">56s</text>
+<line x1="650.0" y1="60" x2="650.0" y2="382" stroke="#334155" stroke-width="1" stroke-dasharray="3,3"/>
+<text x="650.0" y="402" text-anchor="middle" fill="#94a3b8" font-size="11">70s</text>
+<text x="361.0" y="424" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="600">Derived Latency (seconds)</text>
+<text x="20" y="221.0" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="600" transform="rotate(-90 20 221.0)">Anytime Return (% Solved)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,382.0 245.4,382.0 259.9,382.0 274.3,382.0 288.8,382.0 303.2,382.0 317.6,382.0 332.1,382.0 346.6,382.0 361.0,382.0 375.4,382.0 389.9,382.0 404.3,382.0 418.8,382.0 433.2,382.0 447.7,382.0 462.2,382.0 476.6,382.0 491.1,382.0 505.5,382.0 520.0,382.0 534.4,382.0 548.8,382.0 563.3,382.0 577.8,382.0 592.2,382.0 606.6,382.0 621.1,361.9 635.5,361.9 650.0,361.9" fill="none" stroke="#94a3b8" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="361.9" r="4" fill="#94a3b8"/>
+<line x1="668" y1="76" x2="686" y2="76" stroke="#94a3b8" stroke-width="3"/>
+<text x="692" y="80" fill="#f8fafc" font-size="11" font-weight="600">Solo (N=1)</text>
+<text x="692" y="94" fill="#94a3b8" font-size="10">6.2% @ 70s (dup 0%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,382.0 245.4,382.0 259.9,382.0 274.3,382.0 288.8,382.0 303.2,382.0 317.6,382.0 332.1,382.0 346.6,382.0 361.0,382.0 375.4,382.0 389.9,382.0 404.3,382.0 418.8,382.0 433.2,382.0 447.7,382.0 462.2,382.0 476.6,382.0 491.1,382.0 505.5,382.0 520.0,382.0 534.4,382.0 548.8,382.0 563.3,382.0 577.8,382.0 592.2,382.0 606.6,382.0 621.1,382.0 635.5,382.0 650.0,382.0" fill="none" stroke="#f97316" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="382.0" r="4" fill="#f97316"/>
+<line x1="668" y1="118" x2="686" y2="118" stroke="#f97316" stroke-width="3"/>
+<text x="692" y="122" fill="#f8fafc" font-size="11" font-weight="600">Swarm Board OFF (N=2)</text>
+<text x="692" y="136" fill="#94a3b8" font-size="10">0.0% @ 69s (dup 50%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,382.0 245.4,382.0 259.9,382.0 274.3,382.0 288.8,382.0 303.2,382.0 317.6,382.0 332.1,382.0 346.6,382.0 361.0,382.0 375.4,382.0 389.9,382.0 404.3,382.0 418.8,382.0 433.2,382.0 447.7,382.0 462.2,382.0 476.6,382.0 491.1,382.0 505.5,382.0 520.0,382.0 534.4,382.0 548.8,382.0 563.3,382.0 577.8,382.0 592.2,382.0 606.6,382.0 621.1,382.0 635.5,382.0 650.0,382.0" fill="none" stroke="#eab308" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="382.0" r="4" fill="#eab308"/>
+<line x1="668" y1="160" x2="686" y2="160" stroke="#eab308" stroke-width="3"/>
+<text x="692" y="164" fill="#f8fafc" font-size="11" font-weight="600">Swarm Board ON (N=2)</text>
+<text x="692" y="178" fill="#94a3b8" font-size="10">0.0% @ 70s (dup 50%)</text>
+<polyline points="72.0,382.0 86.5,382.0 100.9,382.0 115.3,382.0 129.8,382.0 144.2,382.0 158.7,382.0 173.1,382.0 187.6,382.0 202.1,382.0 216.5,382.0 231.0,382.0 245.4,382.0 259.9,382.0 274.3,382.0 288.8,382.0 303.2,382.0 317.6,382.0 332.1,382.0 346.6,382.0 361.0,382.0 375.4,382.0 389.9,382.0 404.3,382.0 418.8,382.0 433.2,382.0 447.7,382.0 462.2,382.0 476.6,382.0 491.1,382.0 505.5,382.0 520.0,382.0 534.4,382.0 548.8,382.0 563.3,382.0 577.8,382.0 592.2,382.0 606.6,382.0 621.1,382.0 635.5,361.9 650.0,361.9" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-linejoin="round"/>
+<circle cx="650.0" cy="361.9" r="4" fill="#38bdf8"/>
+<line x1="668" y1="202" x2="686" y2="202" stroke="#38bdf8" stroke-width="3"/>
+<text x="692" y="206" fill="#f8fafc" font-size="11" font-weight="600">Village Zero-Shot (N=4)</text>
+<text x="692" y="220" fill="#94a3b8" font-size="10">6.2% @ 70s (dup 75%)</text>
+</svg>

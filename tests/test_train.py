@@ -97,7 +97,8 @@ def test_t_max_curriculum_and_no_pressure() -> None:
     assert cfg.t_max_at_step(4) == pytest.approx(100.0)
 
     cfg_np = RLCRConfig(reward_mode="no_pressure", t_max_start=60.0, t_max_end=100.0)
-    assert cfg_np.latency_config(step=0).t_max >= 1000.0
+    assert cfg_np.latency_config(step=0).t_max >= 180.0
+    assert cfg_np.latency_config(for_eval=True).t_max == pytest.approx(100.0)
 
 
 def test_assistant_only_loss_masking() -> None:
