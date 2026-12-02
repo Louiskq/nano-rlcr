@@ -434,6 +434,8 @@ class RLCRTrainer:
         agg["assistant_tokens"] /= max(1, self.cfg.ppo_epochs)
         agg["num_trajectories"] = float(len(trajs))
         agg["skipped_zero_var"] = 0.0
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         return agg
 
     def evaluate(self, step: int) -> Dict[str, Any]:

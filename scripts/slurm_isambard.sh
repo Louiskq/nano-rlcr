@@ -51,6 +51,7 @@ if [ -d "${CUDA_COMPAT_DIR}" ] && [ -n "${DRIVER_MAJOR}" ] && [ "${DRIVER_MAJOR}
 fi
 
 export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export TOKENIZERS_PARALLELISM=false
 export PYTHONUNBUFFERED=1
 

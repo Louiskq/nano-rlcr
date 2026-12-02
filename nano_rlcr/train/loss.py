@@ -53,23 +53,16 @@ def sequence_logprobs(
     logits: torch.Tensor,
     input_ids: torch.Tensor,
 ) -> torch.Tensor:
-    """Compute per-token log-probabilities ``log p(y_t | y_<t)``.
+    """Compute per-token log-probabilities ``log p(y_t | y_<t)`` memory-efficiently.
 
-    Args:
-        logits: ``[B, T, V]`` raw next-token logits from a causal LM.
-        input_ids: ``[B, T]`` token IDs.
-
-    Returns:
-        ``[B, T-1]`` log-probabilities aligned with ``input_ids[:, 1:]`` and
-        ``loss_mask[:, 1:]``.
+    Uses ``-F.cross_entropy`` rather than materializing a full ``[B, T, V]``
+    fp32 ``log_softmax`` tensor (critical for 152k-vocab models like Qwen3).
     """
-    shift_logits = logits[:, :-1, :].float()
-    shift_labels = input_ids[:, 1:]
-    log_probs = F.log_softmax(shift_logits, dim=-1)
-    token_logprobs = torch.gather(
-        log_probs, dim=-1, index=shift_labels.unsqueeze(-1)
-    ).squeeze(-1)
-    return token_logprobs
+    bsz, seq_len, vocab = logits.shape
+    shift_logits = logits[:, :-1, :].reshape(-1, vocab)
+    shift_labels = input_ids[:, 1:].reshape(-1)
+    nll = F.cross_entropy(shift_logits, shift_labels, reduction="none")
+    return (-nll).view(bsz, seq_len - 1).float()
 
 
 def compute_rlcr_loss(

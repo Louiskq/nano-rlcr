@@ -183,8 +183,9 @@ def format_tools_prompt(
 ) -> str:
     """Build the system prompt describing available swarm primitives."""
     peers_str = ", ".join(peer_ids) if peer_ids else "none (solo)"
+    total_agents = len(peer_ids) + 1
     lines = [
-        f"You are {agent_id} in a research swarm solving multi-hop target questions before deadline T_max={t_max:.0f}s.",
+        f"You are {agent_id} (1 of {total_agents} agents) in a research swarm solving multi-hop target questions before deadline T_max={t_max:.0f}s.",
         f"Teammates: {peers_str}.",
         "You may emit brief reasoning followed by 1 or 2 tool calls per turn (at most 1 read_shard per turn):",
         '  <tool name="read_shard">S00</tool>               Read a shard (+6s latency)',
