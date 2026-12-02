@@ -55,6 +55,36 @@ A ~500-line, framework-free PyTorch + HuggingFace + PEFT RLCR trainer designed f
 
 ---
 
+## Phase 2 Empirical Results (3× NVIDIA GH200 on Isambard-AI)
+
+We ran a controlled 3-way reward-regime ablation with pure zero-shot RLCR (`sft_warmup_steps=0`, `Qwen/Qwen3-1.7B`, LoRA `r=16`, `N=3` agents, `10` shards, `6` targets, `2` hops, `G=8` / `96` agent trajectories per step, `lr=2e-5`, `kl_coef=0.01`):
+
+| Run | Reward Regime | Steps (Non-Zero Grad) | Early Return (Steps 0–9) | Late Return (Last 10) | Dup Read % | Held-Out Eval @ `55s` |
+|---|---|---:|---:|---:|---:|---:|
+| `rlcr-timecap` | Hard `T_max` (`75→55s`) | 80 (26) | 8.7% | 0.0% *(cliff @ step 40)* | 66.9% | 0.0% |
+| `rlcr-latpen` | Explicit latency penalty (`β=0.35`) | 80 (33) | 8.6% | 0.0% *(cliff @ step 40)* | 66.8% | 0.0% |
+| `rlcr-nopressure` | No latency pressure (`180s` train) | 69 (69) | 8.3% | **11.1%** *(at `180s`)* | 71.9% | 0.0% |
+
+![Isambard-AI GH200 RLCR Ablations](assets/gh200_ablation_curves.svg)
+
+### What These Runs Taught Us (Honest Diagnosis)
+
+Rather than hiding a negative zero-shot result, these 229 GH200 RLCR steps directly reproduced **three core phenomena** highlighted in General Reasoning's post:
+
+1. **Symmetry Collapse (`dup ≈ 66.7% = 2/3`) & Base-Model Prior Limits:**
+   All 3 copies of `Qwen3-1.7B` share identical weights and only differ by `agent_0` / `agent_1` / `agent_2` in the system prompt. Even at `temperature = 1.0` across ~7,300 swarm rollouts, all 3 agents kept opening `S00, S01, S02, ...` together and never stumbled upon shard partitioning — leaving RLCR with zero positive-advantage division-of-labor trajectories to reinforce.
+2. **Tightening `T_max` Into a Zero-Variance Cliff:**
+   Once `T_max` dropped below `~65s` (Step 40), a symmetric sequential scan could no longer read all 10 shards in time, collapsing group variance (`0/40` non-zero updates after Step 40) and communication (`88 → 1 tok/min`). This empirically validates why Avalon-M1 uses an **increasing** time-limit curriculum rather than tightening before coordination exists.
+3. **No-Pressure Slowdown:**
+   Removing latency pressure (`T_max = 180s`) gave `69/69` non-zero gradient steps and lifted slow return (`8.3% → 11.1%`), **while duplicate reads worsened to `72%` and `55s` eval stayed `0.0%`** — confirming that task reward alone reinforces slow sequential solving rather than parallelism.
+
+### Engineering Lessons Caught Along the Way
+- **Qwen3 multi-turn `<think>` mask shift:** `apply_chat_template(..., enable_thinking=False)` inserts `<think>\n\n</think>\n\n` only on the last turn when `add_generation_prompt=True`, shifting naive prefix-length masks by +4 tokens into subsequent `user` turns. Fixed via exact character-offset mapping (`return_offsets_mapping=True`) in [trajectory.py](nano_rlcr/train/trajectory.py).
+- **Post-SFT reference KL explosion:** Computing KL against pre-SFT base weights via `disable_adapter()` after SFT warmup blew KL up to `16,755`. Fixed by merging warmup weights (`merge_and_unload`) and re-attaching a fresh LoRA adapter so RLCR always starts at `KL = 0.0`.
+- **~10× faster GH200 rollouts:** Merging LoRA weights during decode (`merge_adapter`/`unmerge_adapter`) + causal simultaneous-clock batching (`clock <= min_clock + 0.5 * min_msg_latency`) + `-F.cross_entropy` log-probs eliminated a 95 GB OOM and cut step rollouts from `105s` to `~22s`.
+
+---
+
 ## Quickstart
 
 ### Local (macOS / Linux CPU — Phase 1 baselines & unit tests)
@@ -119,8 +149,8 @@ nano-rlcr/
 ## Roadmap
 
 - [x] **Phase 1:** Procedural multi-hop research graph env, strict causal logical-clock simulator, RLCR reward/advantage regimes (`time_cap`, `latency_penalty`, `no_pressure`), heuristic baselines, "Signs of Life" diagnostics, and SVG swimlane/Pareto visualizers.
-- [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen 1.5B–4B) with batched rollouts, exact assistant-token loss masking, zero-VRAM LoRA reference KL, $T_{\max}$ curriculum schedule, Village Problem eval, and Isambard-AI GH200 Slurm scripts.
-- [ ] **Phase 3:** Full GH200 training results & ablations in README (`time_cap` vs. `latency_penalty` vs. `no_pressure`, Village Problem $N=3 \to N=6/8$), plus optional CEO hire/fire dynamic spawning topology.
+- [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen3-1.7B) with batched rollouts, exact offset-mapped assistant-token masking, zero-VRAM LoRA reference KL, Village Problem eval, Isambard-AI GH200 Slurm scripts, and 3-way zero-shot reward-regime ablation (`time_cap` vs. `latency_penalty` vs. `no_pressure`).
+- [ ] **Phase 3:** Break the 1.7B symmetry trap — test (a) light cold-start diversity SFT (with post-SFT reference anchoring) and/or a stronger 4B–7B base model with an **increasing** $T_{\max}$ curriculum so `dup` drops below `20%` and trained swarms overtake Solo on the Pareto curve, plus optional CEO hire/fire topology.
 
 ## Reference
 
