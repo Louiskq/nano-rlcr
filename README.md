@@ -108,6 +108,29 @@ To test whether explicit role differentiation breaks the 1.7B symmetry trap, we 
 
 ---
 
+## Base-Model Scaling Study (`Qwen3-1.7B → 4B → 8B`, Isambard-AI GH200)
+
+Running the **exact same CEO RLCR recipe** (`topology="ceo"`, `N=3` train $\to$ `N=6` zero-shot Village eval @ `65s`, 12-step anchored SFT, `T_max: 50→65s`) across three model scales directly validates two core claims from General Reasoning's post: **base-model priors gate collective learning**, and **coordination overhead only pays when the task outgrows a solo agent**.
+
+| Model (Job) | Steps (Non-Zero) | Train Return (Start → End / Peak) | Comm (tok/min) | Held-Out Solo (`N=1`) | Held-Out Swarm (`N=3`) | Held-Out Village (`N=6`) | Emergent Strategy |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `Qwen3-1.7B` (`9030073`) | 60 (56) | 0.6% → 8.2% *(14.1%)* | 193.5 | 5.6% | 9.7% | 5.6% | Breaks symmetry, weak synthesis |
+| **`Qwen3-4B` (`9034747`)** | **53 (53)** | **6.9% → 34.5%** *(**51.0%**)* | **301 → 230** | **22.2%** | **33.3%** | **70.8%** *(3.2× Solo!)* | **Full collective scaling + compact messaging** |
+| `Qwen3-8B` (`9034748`) | 60 (60) | 7.6% → 27.3% *(**51.0%**)* | 31 → 13 | **43.1%** | 26.4% | 23.6% | **Suppresses spawning (solo beats overhead @ 10 shards)** |
+
+![Base-Model Scaling under RLCR (1.7B -> 4B -> 8B)](assets/scaling_1_7b_4b_8b.svg)
+
+### Real GH200 Held-Out Pareto Curve (`Qwen3-4B`, Step 44 — `Village N=6 = 70.8%`)
+
+![Qwen3-4B Step 44 Performance-Latency Pareto Curve](assets/scale_4b_pareto_step44.svg)
+
+### Headline Takeaways
+1. **Collective scaling beats 2× model size at matched latency:** At the exact same `65s` deadline on unseen graphs, the RLCR-trained **`Qwen3-4B` collective (`70.8%` at `N=6`) beat `Qwen3-8B` Solo (`43.1%`) by +27.7 percentage points** — and jumped **3.2×** over `Qwen3-4B` Solo (`22.2%`).
+2. **Concise emergent communication on `4B`:** Communication intensity first surged (`255 → 426 tok/min`) as the CEO learned to spawn & broadcast, then compressed (`426 → 230 tok/min`) while accuracy kept climbing (`17% → 34.5%`, peak `51.0%`).
+3. **Why `Qwen3-8B` chose Solo (reproducing Avalon-M1's horizon trade-off):** At Step 0, `8B` already scored `20.8%` Solo vs. `9.7%` Swarm — on a 10-shard graph, paying `+2s` spawn overhead + coordination latency slowed `8B` down relative to solving solo, so RLCR rationally suppressed spawning (`comm: 31 → 13 tok/min`) and doubled solo accuracy (`20.8% → 43.1%`). Scaling `8B` onto a longer-horizon `24–36`-shard graph is where `8B` collectives would overtake `8B` solo.
+
+---
+
 ## Quickstart
 
 ### Local (macOS / Linux CPU — Phase 1 baselines & unit tests)
@@ -173,8 +196,9 @@ nano-rlcr/
 
 - [x] **Phase 1:** Procedural multi-hop research graph env, strict causal logical-clock simulator, RLCR reward/advantage regimes (`time_cap`, `latency_penalty`, `no_pressure`), heuristic baselines, "Signs of Life" diagnostics, and SVG swimlane/Pareto visualizers.
 - [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen3-1.7B) with batched rollouts, exact offset-mapped assistant-token masking, zero-VRAM LoRA reference KL, Village Problem eval, Isambard-AI GH200 Slurm scripts, and 3-way zero-shot reward-regime ablation (`time_cap` vs. `latency_penalty` vs. `no_pressure`).
-- [x] **Phase 3:** Mixed diversity SFT warmup with post-SFT reference anchoring, Avalon-M1 increasing $T_{\max}$ curriculum, and causal CEO `spawn_agent` dynamic spawning — breaking the 1.7B symmetry trap on GH200 (`0.6% → 8.2%` train return, `9.7%` held-out Swarm beating `5.6%` Solo & `6.9%` Board-OFF, and reproducing the Village Problem at `N=6`).
-- [ ] **Next ideas:** Scale base model from `1.7B → 4B/7B` (stronger multi-hop synthesis prior), add vLLM rollout worker for 5× higher step throughput, and test per-agent credit assignment vs. flat RLCR advantage.
+- [x] **Phase 3:** Mixed diversity SFT warmup with post-SFT reference anchoring, Avalon-M1 increasing $T_{\max}$ curriculum, and causal CEO `spawn_agent` dynamic spawning — breaking the 1.7B symmetry trap on GH200.
+- [x] **Scaling Study (`1.7B → 4B → 8B`):** Verified base-model scaling under identical CEO RLCR on Isambard-AI GH200 — **`Qwen3-4B` collective hits `70.8%` zero-shot at `N=6` (3.2× Solo, +27.7 pts over `Qwen3-8B` Solo)** while `8B` demonstrates the short-horizon solo-vs-overhead regime shift.
+- [ ] **Next ideas:** Run `Qwen3-8B` on a harder `24–36`-shard / 3-hop horizon so solo can no longer keep up, add a vLLM rollout worker for 5× higher step throughput, and test per-agent credit assignment vs. flat RLCR advantage.
 
 ## Reference
 
