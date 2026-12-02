@@ -285,8 +285,33 @@ class RLCRTrainer:
             if (step + 1) % max(1, self.cfg.sft_warmup_steps // 5) == 0 or step == 0:
                 print(
                     f"[SFT {step + 1:3d}/{self.cfg.sft_warmup_steps}] "
-                    f"loss={metrics['sft_loss']:.4f} | tokens={metrics['assistant_tokens']:.0f}"
+                    f"loss={metrics['sft_loss']:.4f} | tokens={metrics['assistant_tokens']:.0f}",
+                    flush=True,
                 )
+
+        # Anchor the reference policy to the post-SFT weights so RLCR starts at
+        # KL = 0 instead of pulling the policy back to the pre-SFT base model.
+        if hasattr(self.model, "merge_and_unload"):
+            from peft import LoraConfig, TaskType, get_peft_model
+
+            merged_base = self.model.merge_and_unload()
+            lora_cfg = LoraConfig(
+                task_type=TaskType.CAUSAL_LM,
+                r=self.cfg.lora_r,
+                lora_alpha=self.cfg.lora_alpha,
+                lora_dropout=self.cfg.lora_dropout,
+                target_modules=list(self.cfg.lora_target_modules),
+                bias="none",
+            )
+            self.model = get_peft_model(merged_base, lora_cfg).to(self.device)
+            if isinstance(self.policy, HFBatchPolicy):
+                self.policy.model = self.model
+            self.optimizer = torch.optim.AdamW(
+                [p for p in self.model.parameters() if p.requires_grad],
+                lr=self.cfg.lr,
+                weight_decay=self.cfg.weight_decay,
+            )
+            print("  [SFT] Merged warmup weights into reference base & reset LoRA adapter.", flush=True)
         return logs
 
     def collect_step_rollouts(

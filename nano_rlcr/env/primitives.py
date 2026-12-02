@@ -200,4 +200,7 @@ def format_tools_prompt(
     lines.append(
         "Team reward is the fraction of targets solved before T_max. Avoid duplicating teammate work."
     )
+    lines.append(
+        "Keep responses concise: output 1 or 2 <tool ...> tags (never more than 1 read_shard) and stop."
+    )
     return "\n".join(lines)

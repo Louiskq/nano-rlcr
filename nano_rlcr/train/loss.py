@@ -112,7 +112,7 @@ def compute_rlcr_loss(
     if ref_logprobs is not None and kl_coef > 0.0:
         # Non-negative unbiased KL estimator (Schulman k3):
         # KL(pi || pi_ref) approx = exp(log pi_ref - log pi) - (log pi_ref - log pi) - 1
-        delta = (ref_logprobs.detach() - policy_logprobs).clamp(-20.0, 20.0)
+        delta = (ref_logprobs.detach() - policy_logprobs).clamp(-10.0, 10.0)
         kl_per_token = torch.exp(delta) - delta - 1.0
         kl_mean = (kl_per_token * mask).sum() / denom
     else:
