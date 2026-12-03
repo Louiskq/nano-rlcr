@@ -147,7 +147,7 @@ Held-out columns are from the best eval checkpoint, out of 72 targets.
 ### What the scaling runs showed
 
 1. **4B with 6 agents beat 8B alone.** At the same `65s` deadline on unseen graphs, the 4B swarm at `N=6` solved 51/72 targets, against 31/72 for 8B solo and 16/72 for 4B solo. This is one seed and the best checkpoint.
-2. **I don't yet have a good explanation for why 4B did better with 6 agents (51/72) than with the 3 it was trained with (24/72).** It's the first thing I'd check with more seeds.
+2. **4B's gain looks like parallel pass@k rather than true division of labor.** At step 44, turning the board *off* at `N=3` scored slightly higher (27/72, 37.5%) than leaving it on (24/72, 33.3%), and duplicate reads stayed high (57% at `N=3`, 74% at `N=6`). Because the team gets credit if *any* agent solves a target, 6 noisy 4B agents (`p ≈ 0.22` solo) predict $1 - (1 - 0.22)^6 \approx 77.5\%$, close to the 70.8% observed.
 3. **4B's messages got shorter as it improved.** Communication rose to a peak of ~426 tok/min as the CEO learned to spawn and broadcast, then fell to ~230 while train return kept rising (`17% → 34.5%`, peak `51.0%`).
 4. **8B mostly stopped spawning.** At step 0 it already solved more alone (15/72) than as a swarm (7/72). My guess is that on a 10-shard graph, the ~2s spawn cost and coordination delay cost 8B more time than they saved, so training pushed it towards solving alone (communication `31 → 13 tok/min`, solo `15/72 → 31/72`). A larger graph would test this (see [Next ideas](#next-ideas)).
 
@@ -237,7 +237,7 @@ nano-rlcr/
 ## Next ideas
 
 - Run more seeds and report the final checkpoint, not the best one.
-- Work out why 4B does better zero-shot with 6 agents than with the 3 it was trained with.
+- Push 4B from parallel pass@k into true division of labor (e.g., on a larger graph where a single agent can't read enough shards to solve targets alone).
 - Run `Qwen3-8B` on a larger 24–36-shard, 3-hop graph, where solving alone shouldn't keep up.
 - Add a vLLM rollout worker to speed up training steps.
 - Compare per-agent credit assignment with the flat collective advantage.
