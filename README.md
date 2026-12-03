@@ -1,27 +1,43 @@
 # nano-rlcr
 
-A minimal, readable implementation of **Reinforcement Learning from Collective Rewards (RLCR)** for learning how to train AI agent swarms — inspired by General Reasoning's [*How to Train a Swarm*](https://www.gr.inc/blog/how-to-train-a-swarm) (Avalon-M1).
+A small, from-scratch, and readable implementation of **Reinforcement Learning from Collective Rewards (RLCR)**. Based on General Reasoning's [*How to Train a Swarm*](https://www.gr.inc/blog/how-to-train-a-swarm) (Avalon-M1).
 
-## Why `nano-rlcr`?
+Training a swarm with RL is subtly different from training a single reasoning model. After reading the post, I wanted to train my own to get a deeper understanding of the subtleties.
 
-Training a swarm with RL is subtly different from training a single reasoning model:
+In the end, I built a multi-agent research environment with a simulated clock. Agents acting in the environment are rewarded both for finishing fast and correctly.
+A LoRA trainer was built in plain PyTorch. 
+I ran 8 training runs on Qwen3 1.7B, 4B and 8B on GH200s on Isambard-AI.
+
+**What didn't work:** 
+In plain RLCR and identical agents, the agents were never able to learn to split up the work and just read the same shards in order.
+Tightening the time limit just removed the learning signal.
+
+**What did:** 
+By letting one agent spawn other agents with different briefs, this symmetry broke down. In the best run, a 4B swarm of 6 agents solved 51/72 held-out
+targets, against 31/72 for 8B working alone and 16/72 for 4B alone. 
+
+This is a single seed and the best eval checkpoint, so it's a promising result rather than a settled one (see [Limitations](#limitations)).
+
+## Background: why swarm RL is different
+
+From the post:
+
 - **Task reward alone does not incentivize parallelism.** Without time pressure, a single sequential agent can get the exact same reward as a swarm.
 - **Naive parallelism does not incentivize communication.** If subtasks are completely independent, parallel independent rollouts beat a communicating team.
-- **Flat collective advantage** applies one group-relative scalar advantage $A_i$ across *every generated token of every agent* in a swarm rollout, with no temporal discounting ($\gamma = 1$, $\lambda = 1$).
-
-`nano-rlcr` strips this down to a clean, hackable multi-agent environment + causal logical-clock simulator (Phase 1) and a single-GPU PyTorch + LoRA RLCR trainer built for Isambard-AI GH200 (Phase 2).
 
 ---
 
-## Phase 1: Verified Incentive Geometry
+## Phase 1: The environment
 
-Before spending GPU hours on RLCR, we verify that the environment has the exact incentive gradient needed for collective inference-time scaling:
+Before spending GPU hours on training, I checked that the environment actually rewards coordination, using scripted baseline policies.
 
-1. **Multi-hop Research Graph (`nano_rlcr/env/research_graph.py`)**: Each procedural episode has $S=24$ shards and $M=8$ target questions requiring $H=3$-hop chains (`Project -> CODE -> SITE -> VALUE`). When `coupling=1.0`, every hop of a target lives in a different shard — making the task **imperfectly parallelizable**.
-2. **Anytime Return + Causal Logical Clock (`nano_rlcr/env/simulator.py`)**: Each agent maintains its own derived-latency clock $t_a$ (advancing by generation tokens + tool latency). Agents only see board broadcasts and DMs with `timestamp <= t_a`. Rollouts halt at $T_{\max}$ and are scored by the fraction of targets solved by $T_{\max}$.
-3. **Minimal Primitives (`nano_rlcr/env/primitives.py`)**: `read_shard`, `post_board`, `send_dm`, `submit`, `wait`, `done`.
+1. **Multi-hop research graph (`nano_rlcr/env/research_graph.py`):** Each procedural episode has $S=24$ shards and $M=8$ target questions, each needing a $H=3$-hop chain (`Project -> CODE -> SITE -> VALUE`). With `coupling=1.0`, every hop of a target is in a different shard, so the work can't be split cleanly between agents.
+2. **Anytime return and a causal logical clock (`nano_rlcr/env/simulator.py`):** Each agent has its own clock $t_a$, which advances with the tokens it generates and the latency of its tool calls. Agents only see board posts and DMs with `timestamp <= t_a`. Rollouts stop at $T_{\max}$ and are scored by the fraction of targets solved by then.
+3. **Primitives (`nano_rlcr/env/primitives.py`):** `read_shard`, `post_board`, `send_dm`, `submit`, `wait`, `done`.
 
-### Baseline Results (`episodes=32`, `shards=24`, `targets=8`, `hops=3`, `coupling=1.0`, `T_max=95s`)
+### Scripted baselines (`episodes=32`, `shards=24`, `targets=8`, `hops=3`, `coupling=1.0`, `T_max=95s`)
+
+These are hand-coded policies from `nano_rlcr/eval/baselines.py`, not trained models.
 
 | Policy | N | Board | Return @ `T_max` | 100% Solve | Elapsed (s) | Unique Shards | Dup Read % | Comm tok/min | Total Tokens |
 |---|---:|:---:|---:|---:|---:|---:|---:|---:|---:|
@@ -29,105 +45,121 @@ Before spending GPU hours on RLCR, we verify that the environment has the exact 
 | Independent Parallel (`N=4`) | 4 | OFF | 2.7% | 0.0% | 37.5 | 24.0 | 0.0% | 0.0 | 247 |
 | Unorganized Comm (`N=4`) | 4 | ON | 75.8% | 25.0% | 93.3 | 22.2 | 52.9% | 403.9 | 1502 |
 | Coordinated Swarm (`N=2`) | 2 | ON | 86.3% | 31.2% | 94.4 | 23.5 | 0.0% | 200.7 | 798 |
-| **Coordinated Swarm (`N=4`)** | **4** | **ON** | **100.0%** | **100.0%** | **49.7** | **24.0** | **0.0%** | **408.4** | **818** |
+| Coordinated Swarm (`N=4`) | 4 | ON | 100.0% | 100.0% | 49.7 | 24.0 | 0.0% | 408.4 | 818 |
 
-> **Coupling ablation (`N=4`, board OFF):** `coupling=1.0` $\to$ **2.7%** vs. `coupling=0.0` $\to$ **100.0%**. Communication becomes strictly necessary once dependencies cross shard boundaries.
+> **Coupling ablation (`N=4`, board OFF):** `coupling=1.0` → 2.7% vs. `coupling=0.0` → 100.0%. Once a target's hops are spread across shards, agents have to communicate to solve it.
 
-### Performance–Latency Pareto Curve
+### Performance vs latency (scripted baselines)
 
-![Collective Inference-Time Scaling Pareto Curve](assets/pareto_baselines.svg)
+![Performance-latency curve for the scripted baselines](assets/pareto_baselines.svg)
 
-### Parallel Swarm Swimlane Trace (`N=4`, Shared Board)
+### Swimlane trace (scripted coordinated swarm, `N=4`, shared board)
 
-![Coordinated Swarm N=4 Swimlane Trace](assets/swimlane_swarm4.svg)
-
----
-
-## Phase 2: LoRA RLCR Trainer (`nano_rlcr/train/`)
-
-A ~500-line, framework-free PyTorch + HuggingFace + PEFT RLCR trainer designed for 1× **NVIDIA GH200 (96 GB HBM3)** on Isambard-AI:
-
-- **Batched multi-turn rollout collection (`policy.py`):** Plugs directly into `SwarmSimulator.run_batch`, batching all ready agent turns across `tasks_per_step × group_size` parallel episodes into chunked left-padded `model.generate(...)` calls with exact generated token counts driving the logical clock.
-- **Exact assistant-only token loss masking (`trajectory.py`):** Uses incremental prefix tokenization so `loss_mask = 1` *only* on each agent's own assistant tokens — strictly masking out system prompts, shard text, tool feedback, and incoming board messages.
-- **Zero-extra-VRAM KL penalty (`rlcr.py` + `loss.py`):** Computes clipped GRPO/RLCR surrogate loss with flat collective advantages plus Schulman's non-negative KL estimator against the frozen base model via `model.disable_adapter()`.
-- **Avalon-M1 $T_{\max}$ curriculum & optional cold-start SFT:** Linearly ramps `t_max_start -> t_max_end` over training. Optional `--sft-warmup-steps` defaults to `--sft-source unorganized` (teaches valid XML tool syntax without leaking shard-partitioning strategy).
-- **Automatic "Signs of Life" evals & SVG dashboards:** Periodically evaluates held-out seeds on **Solo (`N=1`)**, **Swarm Board OFF**, **Swarm Board ON**, and **Village Problem zero-shot scaling** (train `N=3` $\to$ test `N=6`), writing `training_curves.svg`, `plots/pareto_step_*.svg`, and `plots/swimlane_step_*.svg`.
+![Scripted coordinated swarm N=4 swimlane trace](assets/swimlane_swarm4.svg)
 
 ---
 
-## Phase 2 Empirical Results (3× NVIDIA GH200 on Isambard-AI)
+## Phase 2: The trainer (`nano_rlcr/train/`)
 
-We ran a controlled 3-way reward-regime ablation with pure zero-shot RLCR (`sft_warmup_steps=0`, `Qwen/Qwen3-1.7B`, LoRA `r=16`, `N=3` agents, `10` shards, `6` targets, `2` hops, `G=8` / `96` agent trajectories per step, `lr=2e-5`, `kl_coef=0.01`):
+A ~1,400-line trainer in PyTorch + HuggingFace + PEFT, with no RL framework, that runs on 1× NVIDIA GH200 (96 GB) on Isambard-AI:
+
+- **Flat collective advantage:** one group-relative advantage $A_i$ is applied to every generated token of every agent in a swarm rollout, with no discounting ($\gamma = 1$, $\lambda = 1$).
+- **Batched multi-turn rollouts (`policy.py`):** batches all ready agent turns across `tasks_per_step × group_size` episodes into chunked, left-padded `model.generate(...)` calls. The generated token counts drive the logical clock.
+- **Assistant-only loss masking (`trajectory.py`):** the loss only covers each agent's own generated tokens, masking out system prompts, shard text, tool feedback and incoming board messages.
+- **KL penalty without a second model in memory (`rlcr.py` + `loss.py`):** clipped GRPO-style surrogate loss plus Schulman's non-negative KL estimator, using the base model (via `model.disable_adapter()`) as the reference.
+- **$T_{\max}$ curriculum and optional SFT warmup:** linearly moves `t_max_start -> t_max_end` over training. Optional `--sft-warmup-steps` defaults to `--sft-source unorganized`, which teaches the XML tool syntax without showing how to split the shards.
+- **Periodic held-out evals and plots:** evaluates held-out seeds as Solo (`N=1`), Swarm with the board off, Swarm with the board on, and zero-shot at `N=6` after training at `N=3` (the post's "Village Problem"). Writes `training_curves.svg`, `plots/pareto_step_*.svg` and `plots/swimlane_step_*.svg`.
+
+---
+
+## Phase 2 results: plain RLCR (Qwen3-1.7B)
+
+I ran three reward regimes with no SFT warmup (`Qwen/Qwen3-1.7B`, LoRA `r=16`, `N=3` agents, `10` shards, `6` targets, `2` hops, `G=8` / `96` agent trajectories per step, `lr=2e-5`, `kl_coef=0.01`), one GH200 each. The time-cap and latency-penalty runs both shrink $T_{\max}$ from 75s to 55s; the latency-penalty run also subtracts a penalty for time taken.
 
 | Run | Reward Regime | Steps (Non-Zero Grad) | Early Return (Steps 0–9) | Late Return (Last 10) | Dup Read % | Held-Out Eval @ `55s` |
 |---|---|---:|---:|---:|---:|---:|
 | `rlcr-timecap` | Hard `T_max` (`75→55s`) | 80 (26) | 8.7% | 0.0% *(cliff @ step 40)* | 66.9% | 0.0% |
-| `rlcr-latpen` | Explicit latency penalty (`β=0.35`) | 80 (33) | 8.6% | 0.0% *(cliff @ step 40)* | 66.8% | 0.0% |
-| `rlcr-nopressure` | No latency pressure (`180s` train) | 69 (69) | 8.3% | **11.1%** *(at `180s`)* | 71.9% | 0.0% |
+| `rlcr-latpen` | Latency penalty (`β=0.35`), `T_max` `75→55s` | 80 (33) | 8.6% | 0.0% *(cliff @ step 40)* | 66.8% | 0.0% |
+| `rlcr-nopressure` | No latency pressure (`180s` train) | 69 (69) | 8.3% | 11.1% *(at `180s`)* | 71.9% | 0.0% |
 
-![Isambard-AI GH200 RLCR Ablations](assets/gh200_ablation_curves.svg)
+![Phase 2 RLCR reward-regime runs](assets/gh200_ablation_curves.svg)
 
-### What These Runs Taught Us (Honest Diagnosis)
+### What these runs showed
 
-Rather than hiding a negative zero-shot result, these 229 GH200 RLCR steps directly reproduced **three core phenomena** highlighted in General Reasoning's post:
+None of the three 1.7B runs learned to coordinate:
 
-1. **Symmetry Collapse (`dup ≈ 66.7% = 2/3`) & Base-Model Prior Limits:**
-   All 3 copies of `Qwen3-1.7B` share identical weights and only differ by `agent_0` / `agent_1` / `agent_2` in the system prompt. Even at `temperature = 1.0` across ~7,300 swarm rollouts, all 3 agents kept opening `S00, S01, S02, ...` together and never stumbled upon shard partitioning — leaving RLCR with zero positive-advantage division-of-labor trajectories to reinforce.
-2. **Tightening `T_max` Into a Zero-Variance Cliff:**
-   Once `T_max` dropped below `~65s` (Step 40), a symmetric sequential scan could no longer read all 10 shards in time, collapsing group variance (`0/40` non-zero updates after Step 40) and communication (`88 → 1 tok/min`). This empirically validates why Avalon-M1 uses an **increasing** time-limit curriculum rather than tightening before coordination exists.
-3. **No-Pressure Slowdown:**
-   Removing latency pressure (`T_max = 180s`) gave `69/69` non-zero gradient steps and lifted slow return (`8.3% → 11.1%`), **while duplicate reads worsened to `72%` and `55s` eval stayed `0.0%`** — confirming that task reward alone reinforces slow sequential solving rather than parallelism.
+- **The agents didn't split up the work.** Duplicate reads stayed at ~67% (2/3) in every run, which is what you get when all 3 agents read the same shards. The agents differ only by name in their prompt, so they behave identically.
+- **Tightening the time limit killed learning.** Below ~65s, no rollout could finish, every advantage was 0, and there were no updates after step 40.
+- **No time pressure just meant slower solving.** Return rose from 8.3% to 11.1%, but duplicate reads got worse (72%).
 
-### Engineering Lessons Caught Along the Way
-- **Qwen3 multi-turn `<think>` mask shift:** `apply_chat_template(..., enable_thinking=False)` inserts `<think>\n\n</think>\n\n` only on the last turn when `add_generation_prompt=True`, shifting naive prefix-length masks by +4 tokens into subsequent `user` turns. Fixed via exact character-offset mapping (`return_offsets_mapping=True`) in [trajectory.py](nano_rlcr/train/trajectory.py).
-- **Post-SFT reference KL explosion:** Computing KL against pre-SFT base weights via `disable_adapter()` after SFT warmup blew KL up to `16,755`. Fixed by merging warmup weights (`merge_and_unload`) and re-attaching a fresh LoRA adapter so RLCR always starts at `KL = 0.0`.
-- **~10× faster GH200 rollouts:** Merging LoRA weights during decode (`merge_adapter`/`unmerge_adapter`) + causal simultaneous-clock batching (`clock <= min_clock + 0.5 * min_msg_latency`) + `-F.cross_entropy` log-probs eliminated a 95 GB OOM and cut step rollouts from `105s` to `~22s`.
+This is why Phase 3 uses an increasing time limit and lets one agent spawn the others.
+
+### Bugs and fixes along the way
+
+- **Qwen3 multi-turn `<think>` mask shift:** `apply_chat_template(..., enable_thinking=False)` inserts `<think>\n\n</think>\n\n` only on the last turn when `add_generation_prompt=True`. That shifted naive prefix-length masks by +4 tokens into the following `user` turns. Fixed with character-offset mapping (`return_offsets_mapping=True`) in [trajectory.py](nano_rlcr/train/trajectory.py).
+- **KL explosion after SFT:** after the SFT warmup, computing KL against the pre-SFT base weights via `disable_adapter()` sent KL to `16,755`. Fixed by merging the warmup weights (`merge_and_unload`) and attaching a fresh LoRA adapter, so RLCR starts at `KL = 0.0`.
+- **~5× faster rollouts:** merging LoRA weights during decoding (`merge_adapter`/`unmerge_adapter`), batching agents whose clocks are close (`clock <= min_clock + 0.5 * min_msg_latency`), and computing log-probs with `-F.cross_entropy` together removed a 95 GB OOM and cut rollout time per step from `105s` to `~22s`.
 
 ---
 
-## Phase 3: Breaking Symmetry with Avalon-M1 CEO Spawning (`3× NVIDIA GH200`)
+## Phase 3: Breaking the symmetry with CEO spawning (Qwen3-1.7B)
 
-To test whether explicit role differentiation breaks the 1.7B symmetry trap, we added a causal `<tool name="spawn_agent">brief</tool>` primitive (`topology="ceo"`, where `agent_0` starts alone and hires workers mid-episode with distinct assignments — all sharing one policy and one flat collective RLCR advantage) alongside a gentle 12-step anchored-reference SFT warmup and an **increasing** `T_max` curriculum (`45→60s` / `50→65s`):
+To test whether giving agents different roles breaks the symmetry, I added a `<tool name="spawn_agent">brief</tool>` primitive (`topology="ceo"`). `agent_0` starts alone and spawns workers mid-episode, each with its own brief. All agents share one policy and one collective advantage. I also added a 12-step SFT warmup (with the reference re-anchored afterwards) and an increasing $T_{\max}$ curriculum (`45→60s` for fixed peers, `50→65s` for CEO).
 
-| Run | Topology & Regime | Non-Zero Grad Steps | Train Return (First 10 → Last 10) | Dup Read % | Comm (tok/min) | Peak Held-Out Eval (Swarm / Solo / Board-OFF / Village `N=6`) |
+| Run | Topology & Regime | Non-Zero Grad Steps | Train Return (First 10 → Last 10) | Dup Read % | Comm (tok/min) | Best Held-Out Eval (Swarm / Solo / Board-OFF / Village `N=6`) |
 |---|---|---:|---:|---:|---:|---|
 | `p3-timecap` | Fixed Peers (`45→60s`) | 2 / 60 | 0.0% → 0.0% | 65.8% | 2.2 | 0.0% / 0.0% / 0.0% / 0.0% |
 | `p3-nopressure` | Fixed Peers (`180s` train) | 51 / 51 | 3.1% → 6.7% *(16.7% @ step 50)* | 69.1% | 111.3 | 0.0% / 1.4% / 0.0% / 0.0% *(at `60s`)* |
-| **`p3-ceo`** | **CEO `spawn_agent` (`50→65s`)** | **56 / 60** | **0.6% → 8.2%** *(13.7× gain, peak 14.1%)* | **44.5%** | **193.5** | **9.7% / 5.6% / 6.9% / 5.6%** *(Step 44)* |
+| `p3-ceo` | CEO `spawn_agent` (`50→65s`) | 56 / 60 | 0.6% → 8.2% *(peak 14.1%)* | 44.5% | 193.5 | 9.7% / 5.6% / 6.9% / 5.6% *(Step 44)* |
 
-![Phase 3 GH200 CEO Spawning vs Fixed Peers](assets/phase3_ceo_vs_peers.svg)
+![Phase 3: CEO spawning vs fixed peers](assets/phase3_ceo_vs_peers.svg)
 
-### Why CEO Spawning Worked Where Fixed Peers Failed
-1. **Structural symmetry breaking:** Fixed peer copies start with nearly identical contexts and stay stuck reading `S00, S01, ...` together (`dup ≈ 66%`). In `topology="ceo"`, `agent_0` starts alone (Steps 0–9: `dup = 1.1%`, `comm = 2.3 tok/min`) and learns under RLCR to hire specialists with distinct briefs — pushing `comm` up **~100×** (`2 → 208 tok/min`), keeping `dup` ~22 points below fixed peers, and lifting train return monotonically (`0.6% → 1.9% → 4.8% → 5.6% → 7.8% → 8.2%`).
-2. **Board communication genuinely carries signal on held-out graphs:** At Step 44 (`65s` unseen eval), `p3-ceo` Swarm Board ON (**`9.7%`**) beat both Solo (**`5.6%`**, 1.7×) and Board OFF (**`6.9%`**).
-3. **The Village Problem reproduced:** Evaluating the `N=3`-trained CEO policy zero-shot at `N=6` (`village = 5.6%`) degraded back to Solo performance — directly mirroring the *Village Problem* open question in General Reasoning's post.
+### CEO spawning vs fixed peers
 
-### Real GH200 Trained CEO Swarm Swimlane (`p3-ceo`, Step 44 Held-Out Eval)
+1. **Spawning broke the symmetry.** Fixed peers stayed at ~66% duplicate reads. The CEO agent starts alone (steps 0–9: `dup = 1.1%`, `comm = 2.3 tok/min`), learned to spawn workers with different briefs, and communication rose to ~208 tok/min. Duplicate reads stayed ~22 points below fixed peers, and train return rose in every 10-step window (`0.6% → 1.9% → 4.8% → 5.6% → 7.8% → 8.2%`).
+2. **The held-out gains are small.** At step 44 (`65s` eval on unseen graphs), the swarm with the board solved 7/72 targets, against 5/72 with the board off and 4/72 solo. That's a gap of a few targets on one seed, so it's suggestive at best.
+3. **More agents didn't help at 1.7B.** Trained with 3 agents and tested zero-shot with 6, it solved 4/72, the same as solo. This matches the post's Village Problem, though the 4B run below behaved differently.
 
-![Phase 3 Trained CEO Swarm Swimlane Trace](assets/phase3_ceo_swimlane_step44.svg)
+### Swimlane trace (trained CEO swarm, `p3-ceo`, step 44 held-out eval)
+
+![Trained CEO swarm swimlane trace](assets/phase3_ceo_swimlane_step44.svg)
 
 ---
 
-## Base-Model Scaling Study (`Qwen3-1.7B → 4B → 8B`, Isambard-AI GH200)
+## Scaling study: Qwen3 1.7B → 4B → 8B
 
-Running the **exact same CEO RLCR recipe** (`topology="ceo"`, `N=3` train $\to$ `N=6` zero-shot Village eval @ `65s`, 12-step anchored SFT, `T_max: 50→65s`) across three model scales directly validates two core claims from General Reasoning's post: **base-model priors gate collective learning**, and **coordination overhead only pays when the task outgrows a solo agent**.
+The same CEO recipe (`topology="ceo"`, train at `N=3`, zero-shot eval at `N=6` with a `65s` deadline, 12-step SFT warmup, `T_max: 50→65s`) at three model sizes. The aim was to test two claims from the post: that the base model's priors limit what collective training can learn, and that coordination only pays off once the task is too big for one agent.
 
-| Model (Job) | Steps (Non-Zero) | Train Return (Start → End / Peak) | Comm (tok/min) | Held-Out Solo (`N=1`) | Held-Out Swarm (`N=3`) | Held-Out Village (`N=6`) | Emergent Strategy |
+Held-out columns are from the best eval checkpoint, out of 72 targets.
+
+| Model (Job) | Steps (Non-Zero) | Train Return (Start → End / Peak) | Comm (tok/min) | Held-Out Solo (`N=1`) | Held-Out Swarm (`N=3`) | Held-Out Village (`N=6`) | What it learned |
 |---|---:|---:|---:|---:|---:|---:|---|
-| `Qwen3-1.7B` (`9030073`) | 60 (56) | 0.6% → 8.2% *(14.1%)* | 193.5 | 5.6% | 9.7% | 5.6% | Breaks symmetry, weak synthesis |
-| **`Qwen3-4B` (`9034747`)** | **53 (53)** | **6.9% → 34.5%** *(**51.0%**)* | **301 → 230** | **22.2%** | **33.3%** | **70.8%** *(3.2× Solo!)* | **Full collective scaling + compact messaging** |
-| `Qwen3-8B` (`9034748`) | 60 (60) | 7.6% → 27.3% *(**51.0%**)* | 31 → 13 | **43.1%** | 26.4% | 23.6% | **Suppresses spawning (solo beats overhead @ 10 shards)** |
+| `Qwen3-1.7B` (`9030073`) | 60 (56) | 0.6% → 8.2% *(14.1%)* | 193.5 | 5.6% | 9.7% | 5.6% | Spawns workers, weak at combining results |
+| `Qwen3-4B` (`9034747`) | 53 (53) | 6.9% → 34.5% *(51.0%)* | 301 → 230 | 22.2% | 33.3% | 70.8% | Spawns workers, messages get shorter |
+| `Qwen3-8B` (`9034748`) | 60 (60) | 7.6% → 27.3% *(51.0%)* | 31 → 13 | 43.1% | 26.4% | 23.6% | Mostly stops spawning |
 
-![Base-Model Scaling under RLCR (1.7B -> 4B -> 8B)](assets/scaling_1_7b_4b_8b.svg)
+![Scaling under RLCR (1.7B -> 4B -> 8B)](assets/scaling_1_7b_4b_8b.svg)
 
-### Real GH200 Held-Out Pareto Curve (`Qwen3-4B`, Step 44 — `Village N=6 = 70.8%`)
+### Held-out performance vs latency (4B, step 44)
 
-![Qwen3-4B Step 44 Performance-Latency Pareto Curve](assets/scale_4b_pareto_step44.svg)
+![Qwen3-4B step 44 performance-latency curve](assets/scale_4b_pareto_step44.svg)
 
-### Headline Takeaways
-1. **Collective scaling beats 2× model size at matched latency:** At the exact same `65s` deadline on unseen graphs, the RLCR-trained **`Qwen3-4B` collective (`70.8%` at `N=6`) beat `Qwen3-8B` Solo (`43.1%`) by +27.7 percentage points** — and jumped **3.2×** over `Qwen3-4B` Solo (`22.2%`).
-2. **Concise emergent communication on `4B`:** Communication intensity first surged (`255 → 426 tok/min`) as the CEO learned to spawn & broadcast, then compressed (`426 → 230 tok/min`) while accuracy kept climbing (`17% → 34.5%`, peak `51.0%`).
-3. **Why `Qwen3-8B` chose Solo (reproducing Avalon-M1's horizon trade-off):** At Step 0, `8B` already scored `20.8%` Solo vs. `9.7%` Swarm — on a 10-shard graph, paying `+2s` spawn overhead + coordination latency slowed `8B` down relative to solving solo, so RLCR rationally suppressed spawning (`comm: 31 → 13 tok/min`) and doubled solo accuracy (`20.8% → 43.1%`). Scaling `8B` onto a longer-horizon `24–36`-shard graph is where `8B` collectives would overtake `8B` solo.
+### What the scaling runs showed
+
+1. **4B with 6 agents beat 8B alone.** At the same `65s` deadline on unseen graphs, the 4B swarm at `N=6` solved 51/72 targets, against 31/72 for 8B solo and 16/72 for 4B solo. This is one seed and the best checkpoint.
+2. **I don't yet have a good explanation for why 4B did better with 6 agents (51/72) than with the 3 it was trained with (24/72).** It's the first thing I'd check with more seeds.
+3. **4B's messages got shorter as it improved.** Communication rose to a peak of ~426 tok/min as the CEO learned to spawn and broadcast, then fell to ~230 while train return kept rising (`17% → 34.5%`, peak `51.0%`).
+4. **8B mostly stopped spawning.** At step 0 it already solved more alone (15/72) than as a swarm (7/72). My guess is that on a 10-shard graph, the ~2s spawn cost and coordination delay cost 8B more time than they saved, so training pushed it towards solving alone (communication `31 → 13 tok/min`, solo `15/72 → 31/72`). A larger graph would test this (see [Next ideas](#next-ideas)).
+
+---
+
+## Limitations
+
+- Every run is a single seed.
+- Held-out evals are 12 episodes × 6 targets = 72 targets, so a gap of a few targets is within noise.
+- Held-out numbers are from the best eval checkpoint, picked using the same eval set, which inflates them.
+- Training only used a 10-shard, 2-hop graph. The Phase 1 baselines use a larger 24-shard, 3-hop graph.
+- The Phase 1 baselines are scripted policies, not trained ones.
 
 ---
 
@@ -154,12 +186,19 @@ bash scripts/setup_isambard.sh
 # 2. Fast smoke run (Qwen2.5-1.5B-Instruct, 10 steps)
 PRESET=smoke sbatch -A <project-account> scripts/slurm_isambard.sh
 
-# 3. Full GH200 RLCR run (Qwen2.5-3B-Instruct, N=3 -> Village eval N=6, time_cap curriculum)
-PRESET=gh200 sbatch -A <project-account> scripts/slurm_isambard.sh
-
-# 4. Latency-pressure ablations (compare directly against time_cap)
+# 3. Phase 2: plain RLCR on Qwen3-1.7B, three reward regimes
+PRESET=gh200 REWARD_MODE=time_cap        sbatch -A <project-account> scripts/slurm_isambard.sh
 PRESET=gh200 REWARD_MODE=latency_penalty sbatch -A <project-account> scripts/slurm_isambard.sh
 PRESET=gh200 REWARD_MODE=no_pressure     sbatch -A <project-account> scripts/slurm_isambard.sh
+
+# 4. Phase 3: fixed peers vs CEO spawning on Qwen3-1.7B
+PRESET=phase3 REWARD_MODE=time_cap    sbatch -A <project-account> scripts/slurm_isambard.sh
+PRESET=phase3 REWARD_MODE=no_pressure sbatch -A <project-account> scripts/slurm_isambard.sh
+PRESET=phase3-ceo                     sbatch -A <project-account> scripts/slurm_isambard.sh
+
+# 5. Scaling study (the 1.7B row is the phase3-ceo run)
+PRESET=scale-4b-ceo sbatch -A <project-account> scripts/slurm_isambard.sh
+PRESET=scale-8b-ceo sbatch -A <project-account> scripts/slurm_isambard.sh
 ```
 
 ## Repo Structure
@@ -169,36 +208,39 @@ nano-rlcr/
 ├── nano_rlcr/
 │   ├── env/
 │   │   ├── research_graph.py   # Procedural multi-hop graph generator + anytime verifier
-│   │   ├── primitives.py       # Minimal XML tool parser + causal MessageBoard/DM state
+│   │   ├── primitives.py       # XML tool parser + causal message board / DM state
 │   │   └── simulator.py        # Event-driven logical-clock simulator + RLCR advantages
 │   ├── eval/
-│   │   ├── baselines.py        # Solo, Independent Parallel, Unorganized, Coordinated heuristics
-│   │   ├── diagnostics.py      # "Signs of Life" metrics & Pareto curve aggregation
-│   │   └── swimlane.py         # Zero-dependency SVG swimlane, Pareto & training curves
+│   │   ├── baselines.py        # Scripted Solo, Independent Parallel, Unorganized, Coordinated policies
+│   │   ├── diagnostics.py      # Eval metrics & Pareto curve aggregation
+│   │   └── swimlane.py         # SVG swimlane, Pareto & training curves
 │   └── train/
-│       ├── config.py           # RLCRConfig, T_max curriculum & ablation knobs
-│       ├── trajectory.py       # Incremental-prefix assistant-only token loss masking
-│       ├── loss.py             # Pure-PyTorch clipped RLCR surrogate + Schulman KL loss
+│       ├── config.py           # RLCRConfig, T_max curriculum & ablation settings
+│       ├── trajectory.py       # Assistant-only token loss masking
+│       ├── loss.py             # Clipped RLCR surrogate + Schulman KL loss
 │       ├── policy.py           # Left-padded batched HuggingFace CausalLM policy
 │       └── rlcr.py             # RLCRTrainer (optional SFT warmup, LoRA updates, evals)
 ├── scripts/
 │   ├── run_baselines.py        # Phase 1 benchmark & SVG generator
-│   ├── train_rlcr.py           # Phase 2 RLCR training CLI (smoke & gh200 presets)
+│   ├── train_rlcr.py           # Training CLI, with a preset for each run above
+│   ├── plot_ablation.py        # Phase 2 figure
+│   ├── plot_phase3.py          # Phase 3 figure
+│   ├── plot_scaling.py         # Scaling study figure
 │   ├── setup_isambard.sh       # One-time ARM64 venv setup on Isambard-AI
-│   └── slurm_isambard.sh       # Parameterized Isambard-AI (GH200) Slurm script
+│   └── slurm_isambard.sh       # Isambard-AI (GH200) Slurm script
 ├── tests/
 │   ├── test_env.py             # Environment, causality, advantage & incentive tests
-│   └── test_train.py           # Masking isolation, RLCR loss & tiny-LM end-to-end tests
+│   └── test_train.py           # Masking, RLCR loss & tiny-LM end-to-end tests
 └── assets/                     # Generated SVG charts & swimlane traces
 ```
 
-## Roadmap
+## Next ideas
 
-- [x] **Phase 1:** Procedural multi-hop research graph env, strict causal logical-clock simulator, RLCR reward/advantage regimes (`time_cap`, `latency_penalty`, `no_pressure`), heuristic baselines, "Signs of Life" diagnostics, and SVG swimlane/Pareto visualizers.
-- [x] **Phase 2:** PyTorch + LoRA RLCR trainer (Qwen3-1.7B) with batched rollouts, exact offset-mapped assistant-token masking, zero-VRAM LoRA reference KL, Village Problem eval, Isambard-AI GH200 Slurm scripts, and 3-way zero-shot reward-regime ablation (`time_cap` vs. `latency_penalty` vs. `no_pressure`).
-- [x] **Phase 3:** Mixed diversity SFT warmup with post-SFT reference anchoring, Avalon-M1 increasing $T_{\max}$ curriculum, and causal CEO `spawn_agent` dynamic spawning — breaking the 1.7B symmetry trap on GH200.
-- [x] **Scaling Study (`1.7B → 4B → 8B`):** Verified base-model scaling under identical CEO RLCR on Isambard-AI GH200 — **`Qwen3-4B` collective hits `70.8%` zero-shot at `N=6` (3.2× Solo, +27.7 pts over `Qwen3-8B` Solo)** while `8B` demonstrates the short-horizon solo-vs-overhead regime shift.
-- [ ] **Next ideas:** Run `Qwen3-8B` on a harder `24–36`-shard / 3-hop horizon so solo can no longer keep up, add a vLLM rollout worker for 5× higher step throughput, and test per-agent credit assignment vs. flat RLCR advantage.
+- Run more seeds and report the final checkpoint, not the best one.
+- Work out why 4B does better zero-shot with 6 agents than with the 3 it was trained with.
+- Run `Qwen3-8B` on a larger 24–36-shard, 3-hop graph, where solving alone shouldn't keep up.
+- Add a vLLM rollout worker to speed up training steps.
+- Compare per-agent credit assignment with the flat collective advantage.
 
 ## Reference
 
